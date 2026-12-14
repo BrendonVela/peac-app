@@ -1,6 +1,8 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
+import { videoList } from '@/lib/videos'
+import { VideoPills } from '@/components/VideoPills'
 import { registerLogger, setVoicePaused } from '@/lib/voice/core'
 import { CheckCircle2, Circle, Check, Play, X, VideoOff, ExternalLink, Timer, Shuffle } from 'lucide-react'
 import { formatClock, REST_START_EVENT, SET_DONE_EVENT, EXERCISE_DONE_EVENT, type RestEventDetail } from '@/lib/rest'
@@ -52,6 +54,8 @@ interface Props {
   initialCompleted: boolean
   initialNotes: string
   videoUrl?: string | null
+  /** More videos for this exercise (angles, regressions) */
+  extraVideos?: unknown
   lastTime?: { date: string; sets: { weight: number | null; reps: number | null }[] } | null
   restSeconds?: number
   restLabel?: string | null
@@ -87,7 +91,7 @@ type Row = { weight: string; reps: string; done: boolean }
 
 export function WorkoutLogger({
   workoutExerciseId, workoutId, athleteId, targets,
-  initialSetLogs, initialWeight, initialReps, initialCompleted, initialNotes, videoUrl, lastTime,
+  initialSetLogs, initialWeight, initialReps, initialCompleted, initialNotes, videoUrl, extraVideos, lastTime,
   restSeconds = 90, restLabel = null, exerciseTitle = 'Exercise', autoRest = true,
   alternatives = [], initialSwapId = null, canSendVideo = false,
 }: Props) {
@@ -127,13 +131,16 @@ export function WorkoutLogger({
   const [swapId, setSwapId] = useState<string | null>(initialSwapId)
   const [showSwaps, setShowSwaps] = useState(false)
   const swapped = alternatives.find(a => a.id === swapId) ?? null
-  const shownVideo = swapped ? swapped.video_url : videoUrl
+  const videos = swapped ? videoList(swapped.video_url, null) : videoList(videoUrl, extraVideos)
+  const [vidIdx, setVidIdx] = useState(0)
+  const shownVideo = videos[Math.min(vidIdx, Math.max(videos.length - 1, 0))]?.url ?? null
   const shownTitle = swapped ? swapped.title : exerciseTitle
 
   async function chooseSwap(id: string | null) {
     setShowSwaps(false)
     setSwapId(id)
     setShowVideo(false)
+    setVidIdx(0)
     await saveOrQueue('setWorkoutSwap', [athleteId, workoutId, workoutExerciseId, id], `${athleteId}:${workoutExerciseId}`)
   }
 
@@ -432,13 +439,13 @@ export function WorkoutLogger({
               <VideoOff className="w-3.5 h-3.5" />
               No video
             </span>
-          ) : embedUrl ? (
+          ) : embedUrl || videos.length > 1 ? (
             <button
               onClick={() => { setAutoplay(false); setShowVideo(!showVideo) }}
               className="flex items-center gap-1.5 text-sm text-blue-400 hover:text-blue-300 whitespace-nowrap"
             >
               {showVideo ? <X className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
-              {showVideo ? 'Hide demo' : 'Watch demo'}
+              {showVideo ? 'Hide demo' : videos.length > 1 ? `Watch demo (${videos.length})` : 'Watch demo'}
             </button>
           ) : (
             <a
@@ -455,9 +462,16 @@ export function WorkoutLogger({
       </div>
 
       {/* Video: full width, below the buttons */}
+      {showVideo && videos.length > 1 && <VideoPills videos={videos} index={vidIdx} onPick={setVidIdx} />}
+      {showVideo && !embedUrl && shownVideo && (
+        <a href={shownVideo} target="_blank" rel="noopener noreferrer" className="flex items-center gap-1.5 text-sm text-blue-400 hover:text-blue-300 w-fit">
+          <ExternalLink className="w-3.5 h-3.5" /> Open this video
+        </a>
+      )}
       {showVideo && embedUrl && (
         <div id={`wl-${workoutExerciseId}`} className="aspect-video w-full overflow-hidden rounded-lg border border-zinc-800">
           <iframe
+            key={embedUrl}
             src={autoplay ? `${embedUrl}&autoplay=1&mute=1` : embedUrl}
             title="Exercise demo"
             className="w-full h-full"

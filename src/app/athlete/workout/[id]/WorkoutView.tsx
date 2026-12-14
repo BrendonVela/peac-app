@@ -39,7 +39,7 @@ export async function WorkoutView({
 
   const { data: workout } = await supabase
     .from('workouts')
-    .select('id, title, notes, warmup, workout_exercises(id, sets, reps, load, tempo, rest, notes, order, set_targets, section, max_lift, ref_max, exercises(id, title, category, coaching_cues, video_url))')
+    .select('id, title, notes, warmup, workout_exercises(id, sets, reps, load, tempo, rest, notes, order, set_targets, section, max_lift, ref_max, exercises(*))')
     .eq('id', params.id)
     .single()
 
@@ -206,6 +206,7 @@ export async function WorkoutView({
             initialCompleted={existing?.completed ?? false}
             initialNotes={existing?.notes ?? ''}
             videoUrl={ex?.video_url}
+            extraVideos={ex?.extra_videos}
             lastTime={ex?.id ? lastTime.get(ex.id) ?? null : null}
             restSeconds={rest.seconds}
             restLabel={rest.label}

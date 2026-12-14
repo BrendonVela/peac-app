@@ -1,39 +1,37 @@
 'use client'
 
 import { useState } from 'react'
-import { Play, VideoOff, X } from 'lucide-react'
+import { Play, VideoOff, X, ExternalLink } from 'lucide-react'
+import { getYouTubeEmbedUrl, videoList } from '@/lib/videos'
+import { VideoPills } from './VideoPills'
 
-function getYouTubeEmbedUrl(url: string): string | null {
-  if (!url) return null
-  const match = url.match(
-    /(?:youtu\.be\/|youtube\.com\/(?:watch\?v=|embed\/|shorts\/)|studio\.youtube\.com\/video\/)([a-zA-Z0-9_-]{11})/
-  )
-  return match ? `https://www.youtube.com/embed/${match[1]}` : null
-}
-
-export function ExerciseVideo({ url, title }: { url?: string | null; title?: string }) {
+export function ExerciseVideo({ url, extras, title, className = 'mt-1.5' }: {
+  url?: string | null
+  extras?: unknown
+  title?: string
+  className?: string
+}) {
   const [open, setOpen] = useState(false)
+  const [idx, setIdx] = useState(0)
+  const videos = videoList(url, extras)
 
-  if (!url) {
+  if (videos.length === 0) {
     return (
-      <span className="flex items-center gap-1.5 text-xs text-amber-400 mt-1.5">
+      <span className={`flex items-center gap-1.5 text-xs text-amber-400 ${className}`}>
         <VideoOff className="w-3 h-3" />
         No video
       </span>
     )
   }
 
-  const embed = getYouTubeEmbedUrl(url)
+  const current = videos[Math.min(idx, videos.length - 1)]
+  const embed = getYouTubeEmbedUrl(current.url)
 
-  // Not a YouTube link: open it in a new tab instead
-  if (!embed) {
+  // One video that isn't on YouTube: open it in a new tab
+  if (videos.length === 1 && !embed) {
     return (
-      <a
-        href={url}
-        target="_blank"
-        rel="noopener noreferrer"
-        className="flex items-center gap-1.5 text-xs text-blue-400 hover:text-blue-300 mt-1.5 w-fit"
-      >
+      <a href={current.url} target="_blank" rel="noopener noreferrer"
+        className={`flex items-center gap-1.5 text-xs text-blue-400 hover:text-blue-300 w-fit ${className}`}>
         <Play className="w-3 h-3" />
         Watch demo
       </a>
@@ -41,25 +39,31 @@ export function ExerciseVideo({ url, title }: { url?: string | null; title?: str
   }
 
   return (
-    <div className="mt-1.5">
-      <button
-        type="button"
-        onClick={() => setOpen(!open)}
-        className="flex items-center gap-1.5 text-xs text-blue-400 hover:text-blue-300"
-      >
+    <div className={className}>
+      <button type="button" onClick={() => setOpen(!open)} className="flex items-center gap-1.5 text-xs text-blue-400 hover:text-blue-300">
         {open ? <X className="w-3 h-3" /> : <Play className="w-3 h-3" />}
-        {open ? 'Hide demo' : 'Watch demo'}
+        {open ? 'Hide demo' : videos.length > 1 ? `Watch demo (${videos.length} videos)` : 'Watch demo'}
       </button>
 
       {open && (
-        <div className="mt-2 aspect-video w-full max-w-md overflow-hidden rounded-lg">
-          <iframe
-            src={embed}
-            title={`${title ?? 'Exercise'} demo`}
-            className="w-full h-full"
-            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-            allowFullScreen
-          />
+        <div className="mt-2 space-y-2 max-w-md">
+          <VideoPills videos={videos} index={idx} onPick={setIdx} />
+          {embed ? (
+            <div className="aspect-video w-full overflow-hidden rounded-lg">
+              <iframe
+                key={embed}
+                src={embed}
+                title={`${title ?? 'Exercise'} demo`}
+                className="w-full h-full"
+                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                allowFullScreen
+              />
+            </div>
+          ) : (
+            <a href={current.url} target="_blank" rel="noopener noreferrer" className="flex items-center gap-1.5 text-xs text-blue-400 hover:text-blue-300 w-fit">
+              <ExternalLink className="w-3 h-3" /> Open this video
+            </a>
+          )}
         </div>
       )}
     </div>

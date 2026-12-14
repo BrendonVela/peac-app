@@ -42,6 +42,8 @@ export interface Exercise {
   description: string | null
   coaching_cues: string | null
   video_url: string | null
+  /** More videos besides the main one: [{ url, label }] */
+  extra_videos?: { url: string; label: string | null }[] | null
   movement_tags: string[] | null
   created_by: string | null
   created_at: string

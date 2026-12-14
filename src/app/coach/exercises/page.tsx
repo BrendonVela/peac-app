@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import { Plus, Search, Pencil, Trash2, Play, VideoOff } from 'lucide-react'
+import { Plus, Search, Pencil, Trash2, VideoOff, X } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { fetchAll } from '@/lib/fetchAll'
 import { Card, CardContent } from '@/components/ui/Card'
@@ -13,6 +13,8 @@ import { Badge } from '@/components/ui/Badge'
 import { createExercise, updateExercise, deleteExercise } from '@/app/actions/exercises'
 import { EXERCISE_CATEGORIES } from '@/lib/utils'
 import type { Exercise } from '@/types'
+import { ExerciseVideo } from '@/components/ExerciseVideo'
+import { parseExtraVideos } from '@/lib/videos'
 
 const NO_VIDEO = 'No Video'
 
@@ -27,14 +29,6 @@ const CATEGORY_COLORS: Record<string, 'blue' | 'green' | 'yellow' | 'red' | 'pur
   'Med Ball': 'yellow',
 }
 
-function getYouTubeEmbedUrl(url: string): string | null {
-  if (!url) return null
-  const match = url.match(
-    /(?:youtu\.be\/|youtube\.com\/(?:watch\?v=|embed\/|shorts\/)|studio\.youtube\.com\/video\/)([a-zA-Z0-9_-]{11})/
-  )
-  return match ? `https://www.youtube.com/embed/${match[1]}` : null
-}
-
 export default function ExercisesPage() {
   const [exercises, setExercises] = useState<Exercise[]>([])
   const [search, setSearch] = useState('')
@@ -43,8 +37,8 @@ export default function ExercisesPage() {
   const [editing, setEditing] = useState<Exercise | null>(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
-  const [openVideoId, setOpenVideoId] = useState<string | null>(null)
   const [alts, setAlts] = useState<Record<string, string[]>>({})
+  const [extras, setExtras] = useState<{ url: string; label: string }[]>([])
 
   function loadExercises() {
     const supabase = createClient()
@@ -104,8 +98,13 @@ export default function ExercisesPage() {
     loadExercises()
   }
 
-  function openNew() { setEditing(null); setError(''); setShowModal(true) }
-  function openEdit(ex: Exercise) { setEditing(ex); setError(''); setShowModal(true) }
+  function openNew() { setEditing(null); setExtras([]); setError(''); setShowModal(true) }
+  function openEdit(ex: Exercise) {
+    setEditing(ex)
+    setExtras(parseExtraVideos(ex.extra_videos).map(v => ({ url: v.url, label: v.label ?? '' })))
+    setError('')
+    setShowModal(true)
+  }
 
   return (
     <div className="space-y-6">
@@ -206,28 +205,8 @@ export default function ExercisesPage() {
                   <p className="text-xs text-zinc-500 italic line-clamp-2">&ldquo;{ex.coaching_cues}&rdquo;</p>
                 )}
 
-                {ex.video_url ? (
-                  openVideoId !== ex.id ? (
-                    <button
-                      onClick={() => setOpenVideoId(ex.id)}
-                      className="flex items-center gap-1.5 text-xs text-blue-400 hover:text-blue-300"
-                    >
-                      <Play className="w-3 h-3" />
-                      Watch demo
-                    </button>
-                  ) : (
-                    getYouTubeEmbedUrl(ex.video_url) && (
-                      <div className="mt-2 aspect-video w-full overflow-hidden rounded-lg">
-                        <iframe
-                          src={getYouTubeEmbedUrl(ex.video_url)!}
-                          title={`${ex.title} demo`}
-                          className="w-full h-full"
-                          allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                          allowFullScreen
-                        />
-                      </div>
-                    )
-                  )
+                {ex.video_url || parseExtraVideos(ex.extra_videos).length ? (
+                  <ExerciseVideo url={ex.video_url} extras={ex.extra_videos} title={ex.title} className="" />
                 ) : (
                   <div className="flex items-center gap-3">
                     <span className="flex items-center gap-1.5 text-xs text-amber-400">
@@ -302,6 +281,38 @@ export default function ExercisesPage() {
             placeholder="https://youtube.com/..."
             type="url"
           />
+
+          {/* More videos: other angles, regressions, coaching points */}
+          <div className="space-y-2">
+            <p className="text-xs font-medium uppercase tracking-wide text-zinc-400">More videos (optional)</p>
+            {extras.map((v, i) => (
+              <div key={i} className="flex gap-2">
+                <input
+                  value={v.label}
+                  onChange={e => setExtras(xs => xs.map((x, k) => (k === i ? { ...x, label: e.target.value } : x)))}
+                  placeholder="Label, e.g. Side view"
+                  maxLength={30}
+                  className="w-1/3 bg-zinc-800 border border-zinc-700 rounded-lg px-3 py-2 text-sm text-white placeholder-zinc-500 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                />
+                <input
+                  value={v.url}
+                  onChange={e => setExtras(xs => xs.map((x, k) => (k === i ? { ...x, url: e.target.value } : x)))}
+                  placeholder="https://youtube.com/..."
+                  type="url"
+                  className="flex-1 min-w-0 bg-zinc-800 border border-zinc-700 rounded-lg px-3 py-2 text-sm text-white placeholder-zinc-500 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                />
+                <button type="button" onClick={() => setExtras(xs => xs.filter((_, k) => k !== i))} className="p-2 text-zinc-500 hover:text-red-400" aria-label="Remove video">
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            ))}
+            {extras.length < 10 && (
+              <button type="button" onClick={() => setExtras(xs => [...xs, { url: '', label: '' }])} className="text-sm text-blue-400 hover:text-blue-300">
+                + Add another video
+              </button>
+            )}
+            <input type="hidden" name="extra_videos" value={JSON.stringify(extras.filter(v => v.url.trim()))} />
+          </div>
 
           {error && <p className="text-sm text-red-400">{error}</p>}
 

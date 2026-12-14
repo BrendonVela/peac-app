@@ -41,7 +41,7 @@ export default async function ProgramDetailPage({ params, searchParams }: { para
   const [{ data: blocks }, { data: athletes }, { data: assignments }] = await Promise.all([
     supabase
       .from('training_blocks')
-      .select('id, title, week_number, order, workouts(id, title, day_of_week, notes, warmup, workout_exercises(id, sets, reps, load, tempo, rest, notes, order, set_targets, section, max_lift, ref_max, exercises(title, category, video_url)))')
+      .select('id, title, week_number, order, workouts(id, title, day_of_week, notes, warmup, workout_exercises(id, sets, reps, load, tempo, rest, notes, order, set_targets, section, max_lift, ref_max, exercises(*)))')
       .eq('program_id', params.id)
       .order('order'),
     supabase.from('athletes').select('id, name, sport').eq('coach_id', coach.id),
@@ -211,7 +211,7 @@ export default async function ProgramDetailPage({ params, searchParams }: { para
                                       </p>
                                     )}
                                     {wx.notes && <p className="text-xs text-zinc-500 mt-1 italic">{wx.notes}</p>}
-                                    <ExerciseVideo url={wx.exercises?.video_url} title={wx.exercises?.title} />
+                                    <ExerciseVideo url={wx.exercises?.video_url} extras={wx.exercises?.extra_videos} title={wx.exercises?.title} />
                                   </div>
                                   <div className="flex items-center gap-1 shrink-0">
                                     {wx.exercises?.category && (
