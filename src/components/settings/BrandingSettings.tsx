@@ -2,15 +2,22 @@
 
 import { useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
-import { Palette, Upload, Zap, Check } from 'lucide-react'
+import { Palette, Upload, Check } from 'lucide-react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/Card'
 import { Button } from '@/components/ui/Button'
 import { createClient } from '@/lib/supabase/client'
-import { saveBranding } from '@/app/actions/branding'
+import { saveBranding, type BrandTarget } from '@/app/actions/branding'
+import { PeacLogo } from '@/components/brand/PeacLogo'
 import { BRAND_COLORS } from '@/lib/brand'
 import { cn } from '@/lib/utils'
 
-export function BrandingSettings({ initial }: { initial: { name: string; color: string | null; logoUrl: string | null } }) {
+export function BrandingSettings({ initial, target, title, blurb, bare = false }: {
+  initial: { name: string; color: string | null; logoUrl: string | null }
+  target?: BrandTarget
+  title?: string
+  blurb?: string
+  bare?: boolean
+}) {
   const router = useRouter()
   const input = useRef<HTMLInputElement>(null)
   const [name, setName] = useState(initial.name)
@@ -43,25 +50,20 @@ export function BrandingSettings({ initial }: { initial: { name: string; color: 
       const { error } = await supabase.storage.from('brand-logos').upload(logoPath, file, { contentType: file.type })
       if (error) { setBusy(false); setMsg({ t: `Logo upload failed: ${error.message}`, ok: false }); return }
     }
-    const res = await saveBranding({ name, color, logoPath, removeLogo })
+    const res = await saveBranding({ name, color, logoPath, removeLogo, target })
     setBusy(false)
     if (res && 'error' in res && res.error) { setMsg({ t: res.error, ok: false }); return }
     setFile(null)
-    setMsg({ t: 'Saved — your athletes will see it next time they open PEAC.', ok: true })
+    setMsg({ t: target ? 'Saved — they\u2019ll see it next time they open PEAC.' : 'Saved — your athletes will see it next time they open PEAC.', ok: true })
     router.refresh()
   }
 
   const shown = color ?? '#2563eb'
 
-  return (
-    <Card>
-      <CardHeader>
-        <CardTitle className="flex items-center gap-2"><Palette className="w-4 h-4 text-blue-400" /> Team branding</CardTitle>
-        <p className="text-xs text-zinc-500 mt-1">Your logo, team name and color show for you, your staff and your athletes — on their menu, the Weight Room screen and your invite link.</p>
-      </CardHeader>
-      <CardContent className="pt-0 space-y-4">
+  const body = (
+      <div className="space-y-4">
         <label className="block text-xs text-zinc-400 space-y-1">
-          Team name
+          {target?.kind === 'athlete' ? 'Name shown with the logo' : 'Team name'}
           <input value={name} onChange={e => setName(e.target.value)} maxLength={40} placeholder="e.g. Vela Performance" className="w-full bg-zinc-800 border border-zinc-700 rounded-lg px-3 py-2 text-sm text-white placeholder-zinc-500 focus:outline-none focus:ring-2 focus:ring-blue-500" />
         </label>
 
@@ -96,13 +98,16 @@ export function BrandingSettings({ initial }: { initial: { name: string; color: 
         <div className="rounded-xl border border-zinc-800 bg-zinc-950 p-3 space-y-3">
           <p className="text-[10px] uppercase tracking-wider text-zinc-600">Preview</p>
           <div className="flex items-center gap-2.5">
-            {preview && !removeLogo ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img src={preview} alt="" className="h-8 w-auto max-w-[7rem] object-contain" />
-            ) : (
-              <Zap className="w-6 h-6" style={{ color: shown, fill: shown }} />
-            )}
-            <span className="text-lg font-bold">{name.trim() || 'PEAC'}</span>
+            <PeacLogo size="sm" />
+            {(preview && !removeLogo) || name.trim() ? (
+              <span className="flex items-center gap-2 pl-2.5 ml-0.5 border-l border-zinc-700 min-w-0">
+                {preview && !removeLogo && (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img src={preview} alt="" className="h-7 w-auto max-w-[6rem] object-contain" />
+                )}
+                {name.trim() && <span className="text-sm font-semibold truncate">{name.trim()}</span>}
+              </span>
+            ) : null}
           </div>
           <div className="flex gap-2">
             <span className="rounded-lg px-3 py-1.5 text-sm font-medium text-white" style={{ backgroundColor: shown }}>Start workout</span>
@@ -114,7 +119,17 @@ export function BrandingSettings({ initial }: { initial: { name: string; color: 
           <Button size="sm" onClick={save} loading={busy}>Save branding</Button>
           {msg && <span className={`text-xs ${msg.ok ? 'text-green-400' : 'text-red-400'}`}>{msg.t}</span>}
         </div>
-      </CardContent>
+      </div>
+  )
+
+  if (bare) return body
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="flex items-center gap-2"><Palette className="w-4 h-4 text-blue-400" /> {title ?? 'Team branding'}</CardTitle>
+        <p className="text-xs text-zinc-500 mt-1">{blurb ?? 'Your logo, team name and color show for you, your staff and your athletes next to the PEAC logo — on their menu, the Weight Room screen and your invite link.'}</p>
+      </CardHeader>
+      <CardContent className="pt-0">{body}</CardContent>
     </Card>
   )
 }

@@ -1,5 +1,5 @@
 import { redirect } from 'next/navigation'
-import { Zap } from 'lucide-react'
+import { PeacMark } from '@/components/brand/PeacLogo'
 import { createClient } from '@/lib/supabase/server'
 import { coachMatch } from '@/lib/acting'
 import { getTeamSchedules, todayISO, calendarDate, type AthleteSchedule } from '@/lib/schedule'
@@ -33,11 +33,10 @@ export default async function KioskHome() {
     <div className="space-y-6">
       <div className="flex items-center justify-between gap-3">
         <div className="flex items-center gap-3">
-          {brand?.logoUrl ? (
+          <PeacMark size="md" />
+          {brand?.logoUrl && (
             // eslint-disable-next-line @next/next/no-img-element
-            <img src={brand!.logoUrl!} alt="" className="h-10 w-auto max-w-[8rem] object-contain" />
-          ) : (
-            <Zap className="w-8 h-8 text-blue-500 fill-blue-500" />
+            <img src={brand.logoUrl} alt="" className="h-10 w-auto max-w-[8rem] object-contain pl-3 border-l border-zinc-700" />
           )}
           <div>
             <h1 className="text-2xl font-bold">{brand?.name ? `${brand.name} Weight Room` : 'Weight Room'}</h1>

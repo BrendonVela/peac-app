@@ -20,10 +20,16 @@ export default async function AthleteLayout({ children }: { children: React.Reac
 
   const { data: me } = await supabase
     .from('athletes')
-    .select('coaches(brand_name, brand_color, brand_logo_path)')
+    .select('id, coaches(brand_name, brand_color, brand_logo_path)')
     .match(await athleteMatch(supabase, user.id))
     .maybeSingle()
-  const brand = brandFromRow((me as any)?.coaches)
+  // Their own logo -> their team's -> the coach's (falls back to the coach's if team_logos.sql isn't run yet)
+  const { data: picked, error: pickErr } = me?.id
+    ? await supabase.rpc('athlete_brand', { aid: me.id })
+    : { data: null, error: null }
+  const brand = !pickErr && Array.isArray(picked)
+    ? brandFromRow(picked[0])
+    : brandFromRow((me as any)?.coaches)
   const voiceOn = await voiceAllowed(supabase)
 
   return (

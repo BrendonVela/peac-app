@@ -17,17 +17,24 @@ export type NavItem = { href: string; icon: LucideIcon; label: string; short?: s
 export interface NavBrand { name: string | null; logoUrl: string | null }
 
 function Logo({ brand, size }: { brand?: NavBrand | null; size: 'sm' | 'lg' }) {
-  if (brand?.logoUrl) {
-    const box = size === 'lg' ? 'h-11 max-w-[8rem]' : 'h-9 max-w-[7rem]'
-    return (
-      <div className="flex items-center gap-3 min-w-0">
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src={brand.logoUrl} alt="" className={`${box} w-auto object-contain`} />
-        <span className={`font-display font-extrabold uppercase tracking-wide truncate ${size === 'lg' ? 'text-3xl' : 'text-2xl'}`}>{brand.name || 'PEAC'}</span>
-      </div>
-    )
-  }
-  return <PeacLogo size={size === 'lg' ? 'lg' : 'md'} name={brand?.name} />
+  // The PEAC logo always shows; a team/athlete logo and name sit next to it
+  const hasBadge = !!(brand?.logoUrl || brand?.name)
+  return (
+    <div className="flex items-center gap-3 min-w-0">
+      <PeacLogo size={hasBadge ? 'sm' : size === 'lg' ? 'lg' : 'md'} className="shrink-0" />
+      {hasBadge && (
+        <span className="flex items-center gap-2 pl-3 border-l border-zinc-700 min-w-0">
+          {brand?.logoUrl && (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={brand.logoUrl} alt="" className={`${size === 'lg' ? 'h-10 max-w-[5.5rem]' : 'h-8 max-w-[6rem]'} w-auto object-contain`} />
+          )}
+          {brand?.name && (!brand.logoUrl || size === 'sm') && (
+            <span className="text-sm font-semibold leading-tight text-zinc-200 line-clamp-2">{brand.name}</span>
+          )}
+        </span>
+      )}
+    </div>
+  )
 }
 
 export function AppNav({ items, tabs, brand = null }: { items: NavItem[]; tabs: string[]; brand?: NavBrand | null }) {
@@ -67,7 +74,7 @@ export function AppNav({ items, tabs, brand = null }: { items: NavItem[]; tabs: 
         </nav>
 
         <div className="px-3 py-4 border-t border-zinc-800 shrink-0">
-          {brand && <p className="px-3 pb-2 text-[10px] uppercase tracking-wider text-zinc-600">Powered by PEAC</p>}
+          {brand?.name && brand.logoUrl && <p className="px-3 pb-2 text-xs font-semibold text-zinc-400 truncate">{brand.name}</p>}
           <form action={signOut}>
             <button
               type="submit"
