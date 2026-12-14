@@ -772,7 +772,17 @@ export const ALIASES: Record<string, [string, string | null]> = {
  ]
 }
 
+/** Every Copenhagen plank is either the short-lever or the long-lever one (both have videos) */
+export function copenhagenFor(name: string): [string, string | null] | null {
+  const n = name.toLowerCase().replace(/[\u2010-\u2015\u2212]/g, '-').replace(/\s+/g, ' ').trim()
+  if (!/^copenhagen( side)?( plank)?( adductor hold)?( progression)?(\s*[-(:].*)?$/.test(n)) return null
+  const short = /\bshort\b/.test(n), long = /\blong\b/.test(n)
+  if ((short && long) || /progression/.test(n)) return ['Copenhagen Plank (short lever)', 'Progress to long lever']
+  if (short) return ['Copenhagen Plank (short lever)', /knee/.test(n) ? 'Knee on bench' : null]
+  return ['Copenhagen Plank (long lever)', /as able/.test(n) ? 'As able' : null]
+}
+
 /** The library name for a duplicate name, with any detail to add to the note */
 export function aliasFor(name: string): [string, string | null] | null {
-  return ALIASES[name.replace(/\s+/g, ' ').trim().toLowerCase()] ?? null
+  return copenhagenFor(name) ?? ALIASES[name.replace(/\s+/g, ' ').trim().toLowerCase()] ?? null
 }

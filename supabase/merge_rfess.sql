@@ -7,16 +7,16 @@ declare
   tid uuid; r record; cue text;
 begin
   select id into tid from exercises
-  where video_url is not null and lower(regexp_replace(trim(title), '\s+', ' ', 'g')) ~ pat
-  order by (lower(regexp_replace(trim(title), '\s+', ' ', 'g')) = 'db rear-foot elev. split squat') desc, created_at
+  where video_url is not null and lower(regexp_replace(translate(trim(title), U&'\2010\2011\2012\2013\2014\2212\00A0', '------ '), '\s+', ' ', 'g')) ~ pat
+  order by (lower(regexp_replace(translate(trim(title), U&'\2010\2011\2012\2013\2014\2212\00A0', '------ '), '\s+', ' ', 'g')) = 'db rear-foot elev. split squat') desc, created_at
   limit 1;
   if tid is null then raise notice 'No video version found, nothing changed'; return; end if;
   update exercises set title = 'DB Rear-Foot Elev. Split Squat' where id = tid;
 
-  for r in select id, (regexp_match(lower(regexp_replace(trim(title), '\s+', ' ', 'g')), pat))[5] as inside,
-                  (regexp_match(regexp_replace(trim(title), '\s+', ' ', 'g'), '\((.*)\)\s*$'))[1] as inside_raw
+  for r in select id, (regexp_match(lower(regexp_replace(translate(trim(title), U&'\2010\2011\2012\2013\2014\2212\00A0', '------ '), '\s+', ' ', 'g')), pat))[5] as inside,
+                  (regexp_match(title, '\((.*)\)\s*$'))[1] as inside_raw
            from exercises
-           where id <> tid and lower(regexp_replace(trim(title), '\s+', ' ', 'g')) ~ pat loop
+           where id <> tid and lower(regexp_replace(translate(trim(title), U&'\2010\2011\2012\2013\2014\2212\00A0', '------ '), '\s+', ' ', 'g')) ~ pat loop
     cue := nullif(trim(r.inside_raw), '');
     if cue is not null then cue := upper(left(cue, 1)) || substr(cue, 2); end if;
     update workout_exercises set
@@ -32,6 +32,7 @@ begin
       select exercise_id, tid from exercise_alternatives where alternative_id = r.id and exercise_id <> tid
       on conflict do nothing;
     delete from exercises where id = r.id;
+    raise notice 'Merged one';
   end loop;
 end $$;
 
