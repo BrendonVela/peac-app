@@ -18,7 +18,7 @@ export interface CleanName {
 const CUE = /^(heavy|light|moderate|max(imal)? (intent|effort|velocity)|fast|fast up|fast reps|explosive( up| pull| concentric)?|fast concentric|speed|technique|top set|heavy top set|dead-stop explosive|(full )?triphasic( by block)?|light load|weighted|controlled|slow( eccentric)?|\d+(\.\d+)?[- ]?(s|sec|second)s?\b.*|.*\beccentric\b.*|.*\bpause\b.*|.*\bhold\b.*|.*\biso(metric)?\b.*|tempo .*|alternate weekly|distance or velocity|max velocity|step down|stick( landing| the landing)?|stick \d+ ?s(ec)?)$/i
 
 // Words that mark a phrase as a cue
-const CUE_WORD = /\b(explos\w*|max(imal|imum)?|triphasic|ecc|eccentric|iso|isometric|pauses?|paused|tempo|holds?|heavy|light|lightest|speed|velocity|immediately|right after|variation|concentric|near maximal|violent|snap|lhp|rhp|pitching leg|progressive|wks?\s?\d+|hip drive|throwing arm|one arm|timed test|weighted|assisted|as needed|unloaded|clap|drop each rep|from floor|lockout|squeeze|stick)\b|\d+\s?(kg|lb|%)/i
+const CUE_WORD = /\b(explos\w*|max(imal|imum)?|triphasic|ecc|eccentric|iso|isometric|pauses?|paused|tempo|holds?|heavy|light|lightest|speed|velocity|immediately|right after|variation|concentric|near maximal|violent|snap|lhp|rhp|pitching leg|progressive|wks?\s?\d+|hip drive|throwing arm|one arm|timed test|weighted|assisted|as needed|unloaded|clap|drop each rep|from floor|lockout|squeeze|stick|total|per (hand|side|leg|arm)|each (hand|side|leg|arm)|weights?|bodyweight|bw|timed)\b|\d+\s?(kg|lb|%)/i
 const isCue = (s: string) => CUE.test(s.trim()) || CUE_WORD.test(s)
 
 const PREFIX = [

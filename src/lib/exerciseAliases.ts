@@ -739,11 +739,11 @@ export const ALIASES: Record<string, [string, string | null]> = {
   null
  ],
  "rfe split squat": [
-  "Rear-Foot Elev. Split Squat",
+  "DB Rear-Foot Elev. Split Squat",
   null
  ],
  "eccentric-emphasis rear-foot-elevated split squat": [
-  "Rear-Foot Elev. Split Squat",
+  "DB Rear-Foot Elev. Split Squat",
   "Eccentric emphasis"
  ],
  "eccentric-emphasis db split squat": [

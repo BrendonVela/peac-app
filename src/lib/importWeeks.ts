@@ -5,6 +5,7 @@ import { createExerciseMatcher } from './exerciseMatcher'
 import { liftForExercise } from './maxes'
 import { fetchAll } from './fetchAll'
 import { splitCombosInWeeks } from './splitCombo'
+import { exerciseKey } from './exerciseKey'
 
 function guessCategory(section: string | null): string {
   const s = (section || '').toUpperCase()
@@ -53,8 +54,14 @@ export async function prepareImport(supabase: any, coachId: string, weeks: Parse
 
   // Exact title -> id for everything (so no-video exercises are reused, not duplicated)
   const titleToId = new Map<string, string>()
+  // Loose key -> id, so "Dumbbell RFESS" finds "DB Rear-Foot Elev. Split Squat" (exercises with a video win)
+  const keyToId = new Map<string, string>()
+  const hasVideo = new Set<string>()
   for (const ex of existingExercises || []) {
     titleToId.set(ex.title.replace(/\s+/g, ' ').trim().toLowerCase(), ex.id)
+    const k = exerciseKey(ex.title)
+    if (k && (!keyToId.has(k) || ex.video_url)) keyToId.set(k, ex.id)
+    if (ex.video_url) hasVideo.add(ex.id)
   }
 
   const nameToId = new Map<string, string>()
@@ -77,7 +84,8 @@ export async function prepareImport(supabase: any, coachId: string, weeks: Parse
 
     // 2. No video match: reuse an existing no-video exercise with the same title
     noVideo.push(name)
-    const existingId = titleToId.get(key)
+    const byKey = keyToId.get(exerciseKey(name))
+    const existingId = (byKey && hasVideo.has(byKey) ? byKey : undefined) ?? titleToId.get(key) ?? byKey
     if (existingId) {
       nameToId.set(key, existingId)
       continue
