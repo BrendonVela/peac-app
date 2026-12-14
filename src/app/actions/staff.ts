@@ -52,3 +52,27 @@ export async function removeStaff(staffCoachId: string) {
   revalidatePath('/coach/staff')
   return { ok: true }
 }
+
+export type AccessKind = 'athlete' | 'group' | 'program'
+const ACCESS_COLUMN: Record<AccessKind, 'athlete_id' | 'group_id' | 'program_id'> = {
+  athlete: 'athlete_id', group: 'group_id', program: 'program_id',
+}
+
+/** Head coach (or admin): turn an athlete, team or program on/off for one assistant coach */
+export async function setStaffAccess(staffCoachId: string, kind: AccessKind, targetId: string, on: boolean) {
+  const supabase = createClient()
+  const { data: { user } } = await supabase.auth.getUser()
+  if (!user) return { error: 'Not signed in' }
+  const col = ACCESS_COLUMN[kind]
+  if (!col) return { error: 'Unknown type' }
+  // The database only lets the assistant's head coach or the admin change this
+  if (on) {
+    const { error } = await supabase.from('staff_access').insert({ staff_coach_id: staffCoachId, [col]: targetId })
+    if (error && !/duplicate|unique/i.test(error.message)) return { error: error.message }
+  } else {
+    const { error } = await supabase.from('staff_access').delete().eq('staff_coach_id', staffCoachId).eq(col, targetId)
+    if (error) return { error: error.message }
+  }
+  revalidatePath('/coach/staff')
+  return { ok: true }
+}

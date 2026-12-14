@@ -1,7 +1,7 @@
 import { redirect } from 'next/navigation'
 import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
-import { coachMatch } from '@/lib/acting'
+import { coachMatch, getStaffInfo, getViewAs } from '@/lib/acting'
 import { getTeamBoard } from '@/lib/leaderboard'
 import { LeaderboardView } from '@/components/leaderboard/LeaderboardView'
 
@@ -15,7 +15,13 @@ export default async function CoachLeaderboardPage() {
   if (!coach) redirect('/login')
 
   const admin = createAdminClient()
-  const board = admin ? await getTeamBoard(admin, coach.id) : { athletes: [], metrics: [] }
+  // Assistant coaches only see the athletes they were given
+  const viewAs = await getViewAs(supabase)
+  const { isAssistant } = viewAs ? { isAssistant: false } : await getStaffInfo(supabase, user.id)
+  const onlyIds = isAssistant
+    ? ((await supabase.from('athletes').select('id').eq('coach_id', coach.id)).data ?? []).map((a: { id: string }) => a.id)
+    : undefined
+  const board = admin ? await getTeamBoard(admin, coach.id, onlyIds) : { athletes: [], metrics: [] }
 
   return (
     <div className="space-y-6 max-w-3xl">

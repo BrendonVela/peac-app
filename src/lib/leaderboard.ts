@@ -31,9 +31,10 @@ export interface Metric {
 const TEST_KEYS: Exclude<TestType, 'body_weight'>[] = ['10_yard', '20_yard', '40_yard', 'vertical_jump', 'broad_jump', 'pro_agility']
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-export async function getTeamBoard(admin: any, coachId: string) {
+export async function getTeamBoard(admin: any, coachId: string, onlyIds?: string[]) {
   const { data: athletes } = await admin.from('athletes').select('id, name').eq('coach_id', coachId).order('name')
-  const list = (athletes ?? []) as { id: string; name: string }[]
+  const only = onlyIds ? new Set(onlyIds) : null
+  const list = ((athletes ?? []) as { id: string; name: string }[]).filter(a => !only || only.has(a.id))
   const ids = list.map(a => a.id)
   const nameOf = new Map(list.map(a => [a.id, a.name]))
   if (ids.length === 0) return { athletes: list, metrics: [] as Metric[] }
