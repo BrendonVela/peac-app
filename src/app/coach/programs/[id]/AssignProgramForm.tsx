@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Users, Search, Check, CalendarDays, X } from 'lucide-react'
 import { listGroups, assignProgramToGroup, type Group } from '@/app/actions/groups'
+import { groupLabel } from '@/lib/groups'
 import { cn, initials } from '@/lib/utils'
 import { assignProgram, unassignProgram } from '@/app/actions/programs'
 import { Modal } from '@/components/ui/Modal'
@@ -82,7 +83,7 @@ export function AssignProgramForm({ programId, athletes, assignments, weeks, pla
   }
 
   async function assignGroup(g: Group) {
-    if (!confirm(`Assign this program to everyone in "${g.name}" (${g.athleteIds.length}), starting today?`)) return
+    if (!confirm(`Assign this program to everyone in "${groupLabel(g, groups)}" (${g.athleteIds.length}), starting today?`)) return
     setBusy(`g-${g.id}`); setGroupMsg('')
     const res = await assignProgramToGroup(programId, g.id)
     setBusy(null)
@@ -93,7 +94,7 @@ export function AssignProgramForm({ programId, athletes, assignments, weeks, pla
         res.ids!.forEach(id => { if (!next.has(id)) next.set(id, { athleteId: id, startDate: defaultStart, startWeek: 1 }) })
         return next
       })
-      setGroupMsg(`Assigned to ${res.added} new athlete${res.added === 1 ? '' : 's'} in ${g.name}.`)
+      setGroupMsg(`Assigned to ${res.added} new athlete${res.added === 1 ? '' : 's'} in ${groupLabel(g, groups)}.`)
     }
   }
 
@@ -147,7 +148,7 @@ export function AssignProgramForm({ programId, athletes, assignments, weeks, pla
               disabled={busy === `g-${g.id}`}
               className="rounded-full border border-zinc-700 px-3 py-1 text-xs text-zinc-300 hover:border-blue-500 hover:text-white disabled:opacity-50"
             >
-              {g.name} ({g.athleteIds.length})
+              {groupLabel(g, groups)} ({g.athleteIds.length})
             </button>
           ))}
           {groupMsg && <span className="text-xs text-green-400">{groupMsg}</span>}

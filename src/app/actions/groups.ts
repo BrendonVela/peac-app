@@ -9,7 +9,10 @@ export interface Group {
   id: string
   name: string
   athleteIds: string[]
+  /** Set for sub-groups (e.g. Pitchers inside FRC Baseball) */
+  parentId?: string | null
 }
+
 
 function refresh() {
   revalidatePath('/coach/athletes')
@@ -22,25 +25,33 @@ export async function listGroups(): Promise<Group[]> {
   const supabase = createClient()
   const coachId = await getActingCoachId()
   if (!coachId) return []
-  const { data } = await supabase
+  let res: { data: any[] | null; error: any } = await supabase
     .from('athlete_groups')
-    .select('id, name, athlete_group_members(athlete_id)')
+    .select('id, name, parent_id, athlete_group_members(athlete_id)')
     .eq('coach_id', coachId)
     .order('name')
-  return (data ?? []).map((g: any) => ({
+  if (res.error) {
+    // before sub_groups.sql is run
+    res = await supabase.from('athlete_groups').select('id, name, athlete_group_members(athlete_id)').eq('coach_id', coachId).order('name')
+  }
+  const list: Group[] = (res.data ?? []).map((g: any) => ({
     id: g.id,
     name: g.name,
+    parentId: g.parent_id ?? null,
     athleteIds: (g.athlete_group_members ?? []).map((m: any) => m.athlete_id),
   }))
+  // Teams in name order, each followed by its sub-groups
+  const tops = list.filter(g => !g.parentId || !list.some(p => p.id === g.parentId))
+  return tops.flatMap(t => [t, ...list.filter(g => g.parentId === t.id)])
 }
 
-export async function createGroup(name: string) {
+export async function createGroup(name: string, parentId?: string | null) {
   const supabase = createClient()
   const coachId = await getActingCoachId()
   if (!coachId) return { error: 'Coach not found' }
   const n = name.trim()
   if (!n) return { error: 'Give the group a name.' }
-  const { data, error } = await supabase.from('athlete_groups').insert({ coach_id: coachId, name: n }).select('id').single()
+  const { data, error } = await supabase.from('athlete_groups').insert({ coach_id: coachId, name: n, ...(parentId ? { parent_id: parentId } : {}) }).select('id').single()
   if (error) return { error: error.message }
   refresh()
   return { id: data.id as string }
@@ -67,12 +78,20 @@ export async function deleteGroup(groupId: string) {
 /** Replace the group's members with exactly these athletes */
 export async function setGroupMembers(groupId: string, athleteIds: string[]) {
   const supabase = createClient()
-  const { error: delErr } = await supabase.from('athlete_group_members').delete().eq('group_id', groupId)
-  if (delErr) return { error: delErr.message }
-  if (athleteIds.length > 0) {
+  // Only add/remove what changed (taking someone off a team also takes them off its sub-groups)
+  const { data: now } = await supabase.from('athlete_group_members').select('athlete_id').eq('group_id', groupId)
+  const have = new Set((now ?? []).map((m: any) => m.athlete_id as string))
+  const want = new Set(athleteIds)
+  const drop = Array.from(have).filter(id => !want.has(id))
+  const add = athleteIds.filter(id => !have.has(id))
+  if (drop.length) {
+    const { error } = await supabase.from('athlete_group_members').delete().eq('group_id', groupId).in('athlete_id', drop)
+    if (error) return { error: error.message }
+  }
+  if (add.length) {
     const { error } = await supabase
       .from('athlete_group_members')
-      .insert(athleteIds.map(athlete_id => ({ group_id: groupId, athlete_id })))
+      .insert(add.map(athlete_id => ({ group_id: groupId, athlete_id })))
     if (error) return { error: error.message }
   }
   refresh()

@@ -17,6 +17,7 @@ import { getActingCoachId } from '@/app/actions/viewAs'
 import { GroupsBar } from '@/components/groups/GroupsBar'
 import type { Group } from '@/app/actions/groups'
 import { initials } from '@/lib/utils'
+import { teamOf } from '@/lib/groups'
 
 export default function AthletesPage() {
   const [athletes, setAthletes] = useState<Athlete[]>([])
@@ -51,6 +52,9 @@ const [isAdmin, setIsAdmin] = useState(false)
     })
   }, [showModal])
 
+  // When a team is picked, show each athlete's sub-groups (Pitchers, Catchers…)
+  const pickedTeam = teamOf(groupFilter, groups)
+  const teamSubs = pickedTeam ? groups.filter(g => g.parentId === pickedTeam.id) : []
   const inGroup = groupFilter ? new Set(groups.find(g => g.id === groupFilter)?.athleteIds ?? []) : null
   const filtered = athletes.filter(a => (!inGroup || inGroup.has(a.id)) && (
     a.name.toLowerCase().includes(search.toLowerCase()) ||
@@ -218,6 +222,9 @@ async function handleUnclaim(athleteId: string) {
                       </p>
                       <div className="flex items-center gap-2 mt-0.5">
                         {athlete.sport && <Badge variant="blue">{athlete.sport}</Badge>}
+                        {teamSubs.filter(g => g.athleteIds.includes(athlete.id)).map(g => (
+                          <span key={g.id} className="text-[11px] font-medium px-2 py-0.5 rounded-full border border-zinc-700 bg-zinc-800 text-zinc-300">{g.name}</span>
+                        ))}
                         {athlete.position && <span className="text-xs text-zinc-500">{athlete.position}</span>}
                         {athlete.graduation_year && (
                           <span className="text-xs text-zinc-500">Class of {athlete.graduation_year}</span>

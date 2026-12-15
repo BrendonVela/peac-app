@@ -7,6 +7,7 @@ import { Modal } from '@/components/ui/Modal'
 import { Button } from '@/components/ui/Button'
 import { saveForm } from '@/app/actions/forms'
 import { listGroups, type Group } from '@/app/actions/groups'
+import { groupLabel } from '@/lib/groups'
 import { TYPE_LABEL, FREQ_LABEL, hasOptions, publicFormUrl, type Question, type QuestionType, type FormRow, type SubField } from '@/lib/forms'
 import type { FormDraft } from '@/lib/formParse'
 import { cn } from '@/lib/utils'
@@ -137,7 +138,7 @@ export function FormEditor({ form, trigger, draft, defaultOpen = false, onClosed
             <label className="text-xs text-zinc-400 space-y-1">Who
               <select value={groupId} onChange={e => setGroupId(e.target.value)} className={inputCls}>
                 <option value="">All my athletes</option>
-                {groups.map(g => <option key={g.id} value={g.id}>{g.name} ({g.athleteIds.length})</option>)}
+                {groups.map(g => <option key={g.id} value={g.id}>{groupLabel(g, groups)} ({g.athleteIds.length})</option>)}
               </select>
             </label>
           </div>

@@ -1,7 +1,8 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import { Users, Plus, Trash2, Check, Settings2 } from 'lucide-react'
+import { Users, Plus, Trash2, Check, Settings2, CornerDownRight } from 'lucide-react'
+import { teamOf } from '@/lib/groups'
 import { Modal } from '@/components/ui/Modal'
 import { Button } from '@/components/ui/Button'
 import { cn } from '@/lib/utils'
@@ -26,6 +27,7 @@ export function GroupsBar({ athletes, selected, onSelect, onGroups, readOnly = f
   const [draftName, setDraftName] = useState('')
   const [members, setMembers] = useState<Set<string>>(new Set())
   const [newName, setNewName] = useState('')
+  const [newSub, setNewSub] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
 
@@ -46,13 +48,14 @@ export function GroupsBar({ athletes, selected, onSelect, onGroups, readOnly = f
     setError('')
   }
 
-  async function add() {
-    if (!newName.trim()) return
+  async function add(parentId?: string) {
+    const name = parentId ? newSub : newName
+    if (!name.trim()) return
     setBusy(true); setError('')
-    const res = await createGroup(newName)
+    const res = await createGroup(name, parentId)
     setBusy(false)
-    if ('error' in res && res.error) { setError(res.error); return }
-    setNewName('')
+    if ('error' in res && res.error) { setError(/parent_id/.test(res.error) ? 'Run sub_groups.sql in Supabase first.' : res.error); return }
+    if (parentId) setNewSub(''); else setNewName('')
     const g = await reload()
     const created = g.find(x => 'id' in res && x.id === res.id)
     if (created) startEdit(created)
@@ -74,7 +77,8 @@ export function GroupsBar({ athletes, selected, onSelect, onGroups, readOnly = f
   }
 
   async function remove(id: string) {
-    if (!confirm('Delete this group? The athletes stay on your roster.')) return
+    const subs = groups.filter(x => x.parentId === id).length
+    if (!confirm(`Delete this group${subs ? ` and its ${subs} sub-group${subs === 1 ? '' : 's'}` : ''}? The athletes stay on your roster.`)) return
     setBusy(true)
     await deleteGroup(id)
     setBusy(false)
@@ -91,6 +95,13 @@ export function GroupsBar({ athletes, selected, onSelect, onGroups, readOnly = f
     })
   }
 
+  const teams = groups.filter(g => !g.parentId)
+  const team = teamOf(selected, groups)
+  const subsOfTeam = team ? groups.filter(g => g.parentId === team.id) : []
+  const editGroup = editing ? groups.find(g => g.id === editing) : null
+  const editParent = editGroup?.parentId ? groups.find(g => g.id === editGroup.parentId) ?? null : null
+  const pickFrom = editParent ? athletes.filter(a => editParent.athleteIds.includes(a.id)) : athletes
+
   const chip = (active: boolean) =>
     cn(
       'shrink-0 flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition-colors',
@@ -102,8 +113,8 @@ export function GroupsBar({ athletes, selected, onSelect, onGroups, readOnly = f
       <div className="flex items-center gap-2 flex-wrap">
         <Users className="w-4 h-4 text-zinc-500 shrink-0" />
         <button className={chip(selected === null)} onClick={() => onSelect(null)}>All</button>
-        {groups.map(g => (
-          <button key={g.id} className={chip(selected === g.id)} onClick={() => onSelect(g.id)}>
+        {teams.map(g => (
+          <button key={g.id} className={chip(team?.id === g.id)} onClick={() => onSelect(g.id)}>
             {g.name} <span className="opacity-60">{g.athleteIds.length}</span>
           </button>
         ))}
@@ -116,8 +127,29 @@ export function GroupsBar({ athletes, selected, onSelect, onGroups, readOnly = f
           </button>
         )}
       </div>
+      {team && (subsOfTeam.length > 0 || !readOnly) && (
+        <div className="flex items-center gap-2 flex-wrap pl-6 -mt-1">
+          <CornerDownRight className="w-3.5 h-3.5 text-zinc-600 shrink-0" />
+          <button className={chip(selected === team.id)} onClick={() => onSelect(team.id)}>
+            Whole team <span className="opacity-60">{team.athleteIds.length}</span>
+          </button>
+          {subsOfTeam.map(g => (
+            <button key={g.id} className={chip(selected === g.id)} onClick={() => onSelect(g.id)}>
+              {g.name} <span className="opacity-60">{g.athleteIds.length}</span>
+            </button>
+          ))}
+          {!readOnly && (
+            <button
+              onClick={() => { setOpen(true); startEdit(team); setError('') }}
+              className="shrink-0 flex items-center gap-1 rounded-full border border-dashed border-zinc-700 px-3 py-1.5 text-xs text-zinc-400 hover:text-white"
+            >
+              <Plus className="w-3.5 h-3.5" /> Sub-group
+            </button>
+          )}
+        </div>
+      )}
 
-      <Modal open={open} onClose={() => setOpen(false)} title={editing ? 'Edit group' : 'Groups'}>
+      <Modal open={open} onClose={() => setOpen(false)} title={editing ? (editParent ? `Sub-group of ${editParent.name}` : 'Edit team / group') : 'Groups'}>
         {editing ? (
           <div className="space-y-4">
             <input
@@ -128,12 +160,12 @@ export function GroupsBar({ athletes, selected, onSelect, onGroups, readOnly = f
             <div className="flex items-center justify-between text-xs text-zinc-400">
               <span>{members.size} selected</span>
               <span className="space-x-3">
-                <button className="hover:text-white" onClick={() => setMembers(new Set(athletes.map(a => a.id)))}>Select all</button>
+                <button className="hover:text-white" onClick={() => setMembers(new Set(pickFrom.map(a => a.id)))}>Select all</button>
                 <button className="hover:text-white" onClick={() => setMembers(new Set())}>Clear</button>
               </span>
             </div>
             <div className="max-h-72 overflow-y-auto rounded-lg border border-zinc-800 divide-y divide-zinc-800">
-              {athletes.map(a => (
+              {pickFrom.map(a => (
                 <button
                   key={a.id}
                   onClick={() => toggle(a.id)}
@@ -148,28 +180,55 @@ export function GroupsBar({ athletes, selected, onSelect, onGroups, readOnly = f
                   <span className="text-white truncate">{a.name}</span>
                 </button>
               ))}
-              {athletes.length === 0 && <p className="px-3 py-4 text-sm text-zinc-500">No athletes yet.</p>}
+              {pickFrom.length === 0 && <p className="px-3 py-4 text-sm text-zinc-500">{editParent ? `No athletes on ${editParent.name} yet. Add them to the team first.` : 'No athletes yet.'}</p>}
             </div>
+            {editParent && <p className="text-xs text-zinc-500">Only athletes on {editParent.name} are listed.</p>}
+            {!editParent && (
+              <div className="space-y-2 rounded-lg border border-zinc-800 p-3">
+                <p className="text-xs font-semibold uppercase tracking-wider text-zinc-400">Sub-groups</p>
+                <p className="text-xs text-zinc-500">Split this team up, like Pitchers, Catchers, Infield. Save the team first if you just changed who&apos;s on it.</p>
+                {groups.filter(x => x.parentId === editing).map(sg => (
+                  <button key={sg.id} onClick={() => startEdit(sg)} className="w-full flex items-center justify-between rounded-md px-2 py-2 text-left hover:bg-zinc-800/50">
+                    <span className="text-sm text-white">{sg.name}</span>
+                    <span className="text-xs text-zinc-500">{sg.athleteIds.length} athletes · Edit</span>
+                  </button>
+                ))}
+                <div className="flex gap-2">
+                  <input
+                    value={newSub}
+                    onChange={e => setNewSub(e.target.value)}
+                    onKeyDown={e => { if (e.key === 'Enter') add(editing) }}
+                    placeholder="e.g. Pitchers"
+                    className="flex-1 bg-zinc-800 border border-zinc-700 rounded-lg px-3 py-2 text-sm text-white placeholder-zinc-500 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  />
+                  <Button size="sm" variant="secondary" onClick={() => add(editing)} loading={busy} disabled={!newSub.trim()}>
+                    <Plus className="w-4 h-4" /> Add
+                  </Button>
+                </div>
+              </div>
+            )}
             {error && <p className="text-sm text-red-400">{error}</p>}
             <div className="flex items-center gap-2">
               <button onClick={() => remove(editing)} className="p-2 text-zinc-500 hover:text-red-400" title="Delete group">
                 <Trash2 className="w-4 h-4" />
               </button>
               <div className="flex-1" />
-              <Button variant="ghost" size="sm" onClick={() => setEditing(null)}>Back</Button>
+              <Button variant="ghost" size="sm" onClick={() => { const par = editParent; setEditing(null); if (par) startEdit(par) }}>Back</Button>
               <Button size="sm" onClick={save} loading={busy}>Save group</Button>
             </div>
           </div>
         ) : (
           <div className="space-y-4">
             <p className="text-sm text-zinc-400">
-              Groups like &ldquo;Varsity&rdquo;, &ldquo;Pitchers&rdquo; or &ldquo;Morning lift&rdquo;. An athlete can be in more than one.
+              Teams or groups like &ldquo;FRC Baseball&rdquo; or &ldquo;Morning lift&rdquo;. Open a team to add sub-groups like &ldquo;Pitchers&rdquo; and &ldquo;Catchers&rdquo;. An athlete can be in more than one.
             </p>
             {groups.length > 0 && (
               <div className="rounded-lg border border-zinc-800 divide-y divide-zinc-800">
                 {groups.map(g => (
-                  <button key={g.id} onClick={() => startEdit(g)} className="w-full flex items-center justify-between px-3 py-3 text-left hover:bg-zinc-800/50">
-                    <span className="text-sm text-white">{g.name}</span>
+                  <button key={g.id} onClick={() => startEdit(g)} className={cn('w-full flex items-center justify-between px-3 text-left hover:bg-zinc-800/50', g.parentId ? 'py-2 pl-8' : 'py-3')}>
+                    <span className={cn('flex items-center gap-1.5', g.parentId ? 'text-sm text-zinc-300' : 'text-sm text-white')}>
+                      {g.parentId && <CornerDownRight className="w-3.5 h-3.5 text-zinc-600" />}{g.name}
+                    </span>
                     <span className="text-xs text-zinc-500">{g.athleteIds.length} athletes · Edit</span>
                   </button>
                 ))}
@@ -180,10 +239,10 @@ export function GroupsBar({ athletes, selected, onSelect, onGroups, readOnly = f
                 value={newName}
                 onChange={e => setNewName(e.target.value)}
                 onKeyDown={e => { if (e.key === 'Enter') add() }}
-                placeholder="New group name"
+                placeholder="New team or group name"
                 className="flex-1 bg-zinc-800 border border-zinc-700 rounded-lg px-3 py-2 text-sm text-white placeholder-zinc-500 focus:outline-none focus:ring-2 focus:ring-blue-500"
               />
-              <Button size="sm" onClick={add} loading={busy} disabled={!newName.trim()}>
+              <Button size="sm" onClick={() => add()} loading={busy} disabled={!newName.trim()}>
                 <Plus className="w-4 h-4" /> Add
               </Button>
             </div>
