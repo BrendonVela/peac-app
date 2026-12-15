@@ -3,6 +3,9 @@
 -- Safe to run more than once.
 alter table public.workouts add column if not exists day_offset smallint;  -- days after the week's Monday (-1 = Sunday before)
 alter table public.programs add column if not exists plan_start date;      -- assigning defaults to this start date
+-- day_of_week is the workout's order in its week; a full plan has more than 7 workouts a week
+alter table public.workouts drop constraint if exists workouts_day_of_week_check;
+alter table public.workouts add constraint workouts_day_of_week_check check (day_of_week between 0 and 100);
 
 -- The schedule loader also sends each workout's day
 create or replace function public.get_schedule_data(p_athlete_ids uuid[])

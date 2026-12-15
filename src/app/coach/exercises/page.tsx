@@ -8,6 +8,7 @@ import { Card, CardContent } from '@/components/ui/Card'
 import { Button } from '@/components/ui/Button'
 import { Modal } from '@/components/ui/Modal'
 import { SwapOptions } from './SwapOptions'
+import { ProgramPicker, type ProgramOption } from './ProgramPicker'
 import { Input, Textarea, Select } from '@/components/ui/Input'
 import { Badge } from '@/components/ui/Badge'
 import { createExercise, updateExercise, deleteExercise } from '@/app/actions/exercises'
@@ -39,6 +40,32 @@ export default function ExercisesPage() {
   const [error, setError] = useState('')
   const [alts, setAlts] = useState<Record<string, string[]>>({})
   const [extras, setExtras] = useState<{ url: string; label: string }[]>([])
+  // Filter by program: which exercises a plan uses
+  const [programs, setPrograms] = useState<ProgramOption[]>([])
+  const [programId, setProgramId] = useState<string | null>(null)
+  const [inProgram, setInProgram] = useState<Set<string> | null>(null)
+  const [programLoading, setProgramLoading] = useState(false)
+
+  useEffect(() => {
+    createClient().from('programs').select('id, title').order('title')
+      .then(({ data }: { data: ProgramOption[] | null }) => setPrograms(data ?? []))
+  }, [])
+
+  useEffect(() => {
+    if (!programId) { setInProgram(null); return }
+    let alive = true
+    setProgramLoading(true)
+    const supabase = createClient()
+    fetchAll<{ exercise_id: string }>((from, to) =>
+      supabase.from('workout_exercises').select('exercise_id, workouts!inner(program_id)')
+        .eq('workouts.program_id', programId).order('id').range(from, to)
+    ).then(({ data }) => {
+      if (!alive) return
+      setInProgram(new Set(data.map(r => r.exercise_id)))
+      setProgramLoading(false)
+    })
+    return () => { alive = false }
+  }, [programId])
 
   function loadExercises() {
     const supabase = createClient()
@@ -54,10 +81,13 @@ export default function ExercisesPage() {
   useEffect(() => { loadExercises() }, [])
 
   const hasVideo = (e: Exercise) => !!e.video_url?.trim()
-  const noVideoCount = exercises.filter(e => !hasVideo(e)).length
-  const videoCount = exercises.length - noVideoCount
+  // With a program picked, everything (counts and the No Video button) is about that program
+  const scope = inProgram ? exercises.filter(e => inProgram.has(e.id)) : exercises
+  const noVideoCount = scope.filter(e => !hasVideo(e)).length
+  const videoCount = scope.length - noVideoCount
+  const programTitle = programs.find(p => p.id === programId)?.title
 
-  const filtered = exercises.filter(e => {
+  const filtered = scope.filter(e => {
     const matchSearch = e.title.toLowerCase().includes(search.toLowerCase())
     const matchCat =
       category === 'All' ||
@@ -112,7 +142,8 @@ export default function ExercisesPage() {
         <div>
           <h1 className="text-2xl font-bold">Exercise Library</h1>
           <p className="text-zinc-400 text-sm mt-0.5">
-            {exercises.length} exercises
+            {programId && programTitle && <span className="text-white">{programTitle}: </span>}
+            {programLoading ? 'loading…' : `${scope.length} exercises`}
             <span className="text-green-400"> · {videoCount} with video</span>
             {noVideoCount > 0 && (
               <span className="text-amber-400"> · {noVideoCount} without video</span>
@@ -126,6 +157,7 @@ export default function ExercisesPage() {
       </div>
 
       <div className="flex gap-3 flex-wrap">
+        <ProgramPicker programs={programs} value={programId} onChange={setProgramId} />
         <div className="relative flex-1 min-w-48">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-zinc-500" />
           <input
