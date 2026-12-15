@@ -97,10 +97,13 @@ export async function assignProgramToGroup(programId: string, groupId: string) {
     .in('athlete_id', ids)
   const already = new Set((existing ?? []).map((e: any) => e.athlete_id))
   const toAdd = ids.filter(id => !already.has(id))
+  // Plans with real dates start on their own first day
+  const { data: prog } = await supabase.from('programs').select('*').eq('id', programId).maybeSingle()
+  const start = (prog as any)?.plan_start ?? todayISO() // eslint-disable-line @typescript-eslint/no-explicit-any
   if (toAdd.length > 0) {
     const { error } = await supabase
       .from('program_assignments')
-      .insert(toAdd.map(athlete_id => ({ program_id: programId, athlete_id, start_date: todayISO() })))
+      .insert(toAdd.map(athlete_id => ({ program_id: programId, athlete_id, start_date: start })))
     if (error) return { error: error.message }
   }
   revalidatePath(`/coach/programs/${programId}`)

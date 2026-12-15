@@ -278,7 +278,8 @@ function buildSchedule(
       const n = workouts.length
 
       workouts.forEach((w, k) => {
-        const defaultDate = addDays(weekStart, suggestedOffset(k, n))
+        // A plan with real dates puts the workout on its own day; otherwise spread the week out
+        const defaultDate = addDays(weekStart, typeof w.day_offset === 'number' ? w.day_offset : suggestedOffset(k, n))
         const override = overrides.get(w.id)
 
         let exerciseCount: number
@@ -354,7 +355,7 @@ async function loadProgramTrees(supabase: any, programIds: string[]): Promise<Ma
         supabase.from('programs').select('id, title').eq('id', pid).maybeSingle(),
         fetchAll<Row>((f, t) => supabase.from('training_blocks').select('id, title, week_number, order')
           .eq('program_id', pid).order('id').range(f, t)),
-        fetchAll<Row>((f, t) => supabase.from('workouts').select('id, block_id, title, day_of_week')
+        fetchAll<Row>((f, t) => supabase.from('workouts').select(attempt === 0 ? 'id, block_id, title, day_of_week, day_offset' : 'id, block_id, title, day_of_week')
           .eq('program_id', pid).order('id').range(f, t)),
         fetchAll<Row>((f, t) => supabase.from('workout_exercises').select('id, workout_id, workouts!inner(program_id)')
           .eq('workouts.program_id', pid).order('id').range(f, t)),
@@ -371,7 +372,7 @@ async function loadProgramTrees(supabase: any, programIds: string[]): Promise<Ma
       for (const r of w.data) {
         if (!r.block_id) continue
         const l = wByBlock.get(r.block_id) ?? []
-        l.push({ id: r.id, title: r.title, day_of_week: r.day_of_week, workout_exercises: exByWorkout.get(r.id) ?? [] })
+        l.push({ id: r.id, title: r.title, day_of_week: r.day_of_week, day_offset: r.day_offset ?? null, workout_exercises: exByWorkout.get(r.id) ?? [] })
         wByBlock.set(r.block_id, l)
       }
       out.set(pid, {

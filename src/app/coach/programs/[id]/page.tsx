@@ -125,6 +125,7 @@ export default async function ProgramDetailPage({ params, searchParams }: { para
         <CardContent>
           <AssignProgramForm
             programId={params.id}
+            planStart={(program as any).plan_start ?? null}
             athletes={(athletes ?? []).slice().sort((a, b) => a.name.localeCompare(b.name))}
             assignments={(assignments ?? []).map((a: any) => ({ athleteId: a.athlete_id, startDate: a.start_date, startWeek: a.start_week ?? 1 }))}
             weeks={Array.from(new Map((blocks ?? []).map((b: any) => [b.week_number as number, String(b.title ?? `Week ${b.week_number}`)])).entries()).sort((a, b) => a[0] - b[0]).map(([n, label]) => ({ n, label }))}

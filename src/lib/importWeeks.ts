@@ -128,11 +128,16 @@ export async function prepareImport(supabase: any, coachId: string, weeks: Parse
   for (const name of noVideo) console.log(`[import] NO VIDEO: "${name}"`)
   console.log(`[import] With video: ${nameToId.size - noVideo.length}, no video: ${noVideo.length} (${createdCount} newly created)`)
 
-  const { data: program, error: programError } = await supabase
+  // Plans with real dates remember their first day, so assigning defaults to it
+  const planStart = weeks.find(w => w.planStart)?.planStart ?? null
+  let { data: program, error: programError } = await supabase
     .from('programs')
-    .insert({ coach_id: coachId, title, description })
+    .insert({ coach_id: coachId, title, description, ...(planStart ? { plan_start: planStart } : {}) })
     .select('id')
     .single()
+  if (programError && planStart && /plan_start/.test(programError.message)) {
+    ;({ data: program, error: programError } = await supabase.from('programs').insert({ coach_id: coachId, title, description }).select('id').single())
+  }
 
   if (programError || !program) {
     throw new Error(`Failed to create program: ${programError?.message}`)
@@ -157,7 +162,7 @@ export async function saveWeeks(supabase: any, programId: string, weeks: ParsedW
       .from('training_blocks')
       .insert({
         program_id: program.id,
-        title: `${week.phaseTitle} — Week ${week.localWeek}`,
+        title: `${week.phaseTitle} — Week ${week.localWeek}${week.label && /\bWK\s*[A-Z]\b/i.test(week.label) ? ` (${week.label})` : ''}`,
         week_number: week.absoluteWeek,
         order: week.absoluteWeek,
       })
@@ -170,29 +175,35 @@ export async function saveWeeks(supabase: any, programId: string, weeks: ParsedW
       continue
     }
 
-    for (let dayIdx = 0; dayIdx < week.days.length; dayIdx++) {
-      const day = week.days[dayIdx]
-      const { data: workout, error: workoutError } = await supabase
-        .from('workouts')
-        .insert({
-          program_id: program.id,
-          block_id: block.id,
-          title: (day.title || '').trim() || `Day ${dayIdx + 1}`,
-          day_of_week: dayIdx + 1,
-          notes: null,
-          warmup: day.warmup,
-        })
-        .select('id')
-        .single()
+    // All of the week's workouts in one request (day_of_week = order in the week, so we can match them back up)
+    const dated = week.days.some(d => d.dayOffset != null)
+    const workoutRows = week.days.map((day, dayIdx) => ({
+      program_id: program.id,
+      block_id: block.id,
+      title: (day.title || '').trim() || `Day ${dayIdx + 1}`,
+      day_of_week: dayIdx + 1,
+      notes: day.notes ?? null,
+      warmup: day.warmup,
+      ...(dated ? { day_offset: day.dayOffset ?? null } : {}),
+    }))
+    let { data: saved, error: workoutError } = await supabase.from('workouts').insert(workoutRows).select('id, day_of_week')
+    if (workoutError && dated && /day_offset/.test(workoutError.message)) {
+      // Database not updated yet: save without the dates
+      ;({ data: saved, error: workoutError } = await supabase.from('workouts')
+        .insert(workoutRows.map(({ day_offset: _d, ...r }: any) => r)).select('id, day_of_week')) // eslint-disable-line @typescript-eslint/no-unused-vars, @typescript-eslint/no-explicit-any
+    }
+    if (workoutError || !saved) {
+      console.error(`[import] workouts for week ${week.absoluteWeek} failed: ${workoutError?.message}`)
+      firstError ??= `week ${week.absoluteWeek}: ${workoutError?.message}`
+      continue
+    }
+    const idByOrder = new Map<number, string>((saved as { id: string; day_of_week: number }[]).map(r => [r.day_of_week, r.id]))
+    workoutCount += saved.length
 
-      if (workoutError || !workout) {
-        console.error(`[import] workout "${day.title}" failed: ${workoutError?.message}`)
-        firstError ??= `"${day.title}": ${workoutError?.message}`
-        continue
-      }
-      workoutCount++
-
-      const exerciseRows = day.exercises
+    const exerciseRows = week.days.flatMap((day, dayIdx) => {
+      const workoutId = idByOrder.get(dayIdx + 1)
+      if (!workoutId) return []
+      return day.exercises
         .filter((ex) => nameToId.has(ex.name.trim().toLowerCase()))
         .map((ex, i) => {
           const firstSet = ex.sets[0]
@@ -203,13 +214,13 @@ export async function saveWeeks(supabase: any, programId: string, weeks: ParsedW
             st => st.prescWt !== firstSet?.prescWt || st.prescReps !== firstSet?.prescReps
           )
           return {
-            workout_id: workout.id,
+            workout_id: workoutId,
             exercise_id: nameToId.get(ex.name.trim().toLowerCase()),
             sets: String(ex.sets.length),
             reps: firstSet?.prescReps ?? null,
             load: firstSet?.prescWt ?? null,
             tempo: null,
-            rest: null,
+            rest: ex.rest ?? null,
             notes: ex.coachingNote,
             section: ex.section,
             max_lift: lift && refMax ? lift : null,
@@ -220,15 +231,15 @@ export async function saveWeeks(supabase: any, programId: string, weeks: ParsedW
               : null,
           }
         })
+    })
 
-      if (exerciseRows.length > 0) {
-        const { error: wxError } = await supabase.from('workout_exercises').insert(exerciseRows)
-        if (wxError) {
-          console.error(`[import] exercises for "${day.title}" failed: ${wxError.message}`)
-          firstError ??= `exercises for "${day.title}": ${wxError.message}`
-        }
-        exerciseInstanceCount += exerciseRows.length
-      }
+    for (let k = 0; k < exerciseRows.length; k += 500) {
+      const part = exerciseRows.slice(k, k + 500)
+      const { error: wxError } = await supabase.from('workout_exercises').insert(part)
+      if (wxError) {
+        console.error(`[import] exercises for week ${week.absoluteWeek} failed: ${wxError.message}`)
+        firstError ??= `exercises for week ${week.absoluteWeek}: ${wxError.message}`
+      } else exerciseInstanceCount += part.length
     }
   }
 

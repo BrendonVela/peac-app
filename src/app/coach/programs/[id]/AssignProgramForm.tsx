@@ -17,13 +17,16 @@ interface Props {
   athletes: Pick<Athlete, 'id' | 'name' | 'sport'>[]
   assignments: Assignment[]
   weeks: { n: number; label: string }[]
+  /** The plan's own first day (plans with real dates), used as the default start */
+  planStart?: string | null
 }
 
 type Filter = 'all' | 'assigned' | 'open'
 
 const inputCls = 'w-full rounded-xl border border-zinc-700 bg-zinc-800 px-3 py-2.5 text-sm text-white focus:outline-none focus:ring-2 focus:ring-blue-500'
 
-export function AssignProgramForm({ programId, athletes, assignments, weeks }: Props) {
+export function AssignProgramForm({ programId, athletes, assignments, weeks, planStart = null }: Props) {
+  const defaultStart = planStart ?? todayISO()
   const [assigned, setAssigned] = useState(() => new Map(assignments.map(a => [a.athleteId, a])))
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState<Filter>('all')
@@ -33,7 +36,7 @@ export function AssignProgramForm({ programId, athletes, assignments, weeks }: P
 
   // The athlete being set up in the pop-up
   const [picked, setPicked] = useState<Pick<Athlete, 'id' | 'name' | 'sport'> | null>(null)
-  const [date, setDate] = useState(todayISO())
+  const [date, setDate] = useState(defaultStart)
   const [week, setWeek] = useState(1)
   const [error, setError] = useState('')
 
@@ -52,7 +55,7 @@ export function AssignProgramForm({ programId, athletes, assignments, weeks }: P
   function open(a: Pick<Athlete, 'id' | 'name' | 'sport'>) {
     const cur = assigned.get(a.id)
     setPicked(a)
-    setDate(cur?.startDate ?? todayISO())
+    setDate(cur?.startDate ?? defaultStart)
     setWeek(cur?.startWeek ?? 1)
     setError('')
   }
@@ -87,7 +90,7 @@ export function AssignProgramForm({ programId, athletes, assignments, weeks }: P
     if ('ids' in res && res.ids) {
       setAssigned(prev => {
         const next = new Map(prev)
-        res.ids!.forEach(id => { if (!next.has(id)) next.set(id, { athleteId: id, startDate: todayISO(), startWeek: 1 }) })
+        res.ids!.forEach(id => { if (!next.has(id)) next.set(id, { athleteId: id, startDate: defaultStart, startWeek: 1 }) })
         return next
       })
       setGroupMsg(`Assigned to ${res.added} new athlete${res.added === 1 ? '' : 's'} in ${g.name}.`)

@@ -1,6 +1,7 @@
 import * as XLSX from 'xlsx'
 import { parseRefMaxes, type RefMaxes } from './maxes'
 import { parseExcelAcross } from './parseExcelAcross'
+import { applyPlanExtras, expandRotations, tidyNotes } from './planExtras'
 
 export interface ParsedSet {
   setLabel: string
@@ -13,6 +14,8 @@ export interface ParsedExercise {
   section: string | null
   coachingNote: string | null
   sets: ParsedSet[]
+  /** Rest between sets, e.g. "90s" */
+  rest?: string | null
   /** Interchangeable exercises ("Barbell or DB Bench") -> saved as swaps */
   alts?: string[]
 }
@@ -26,11 +29,16 @@ export interface ParsedDay {
   title: string
   warmup: ParsedWarmup | null
   exercises: ParsedExercise[]
+  /** Days after the week's Monday (-1 = the Sunday before). Set when the plan says which date. */
+  dayOffset?: number | null
+  /** Note shown on the workout (from the plan's calendar) */
+  notes?: string | null
 }
 
 /** "DAY 1 — …" or "MON — …" / "Monday - …" starts a new training day */
 // "DAY 1 —", "Day A:", "MONDAY -", "DAY 1 (MON) —", "DAY 2 (WEDNESDAY) —", or just "DAY 1"
-const DAY_HEADER = /^(?:(DAY\s*(\d+|[A-Z])\b|(MON|TUES?|WED(NES)?|THU(RS?)?|FRI|SAT(UR)?|SUN)(DAY)?)\b\.?(\s*\([^)]{1,30}\))?\s*([—–:-]|$))/i
+// also "LIFT 1 —" and "OPTIONAL DAY 3 —" (in-season templates)
+const DAY_HEADER = /^(?:OPTIONAL\s+)?(?:(DAY\s*(\d+|[A-Z])\b|LIFT\s*\d+\b|(MON|TUES?|WED(NES)?|THU(RS?)?|FRI|SAT(UR)?|SUN)(DAY)?)\b\.?(\s*\([^)]{1,30}\))?\s*([—–:-]|$))/i
 
 /** Numbers in the weight column are pounds: 210 -> "210 lb" */
 function cellText(v: any): string | null {
@@ -50,6 +58,10 @@ export interface ParsedWeek {
   localWeek: number
   absoluteWeek: number
   days: ParsedDay[]
+  /** Column heading for this week ("WEEK 1 · Wed Dec 16 - Sat Dec 19", "WK A (80%) · Jan 24 · Feb 21") */
+  label?: string | null
+  /** First day of the plan (YYYY-MM-DD), when the plan has dates */
+  planStart?: string | null
 }
 
 export function parseExcelProgram(buffer: ArrayBuffer): ParsedWeek[] {
@@ -88,12 +100,14 @@ export function parseExcelProgram(buffer: ArrayBuffer): ParsedWeek[] {
     if (headerRowIdx === null) continue
 
     const header = rows[headerRowIdx]
-    const weekBlocks: { week: number; startCol: number }[] = []
+    const weekBlocks: { week: number; startCol: number; label: string | null }[] = []
     let localWeekNum = 0
+    const labelRow = headerRowIdx > 0 ? rows[headerRowIdx - 1] ?? [] : []
     for (let col = 0; col < header.length; col++) {
       if (/^PRESC(RIBED)? (WT|WEIGHT|LOAD|TARGET|RPE|INTENSITY|EFFORT|%)$/.test(String(norm(header[col]) ?? ''))) {
         localWeekNum++
-        weekBlocks.push({ week: localWeekNum, startCol: col })
+        const lbl = labelRow[col]
+        weekBlocks.push({ week: localWeekNum, startCol: col, label: typeof lbl === 'string' ? lbl.replace(/\s+/g, ' ').trim() : null })
       }
     }
     if (weekBlocks.length === 0) continue
@@ -106,6 +120,7 @@ export function parseExcelProgram(buffer: ArrayBuffer): ParsedWeek[] {
       name: string
       section: string | null
       coachingNote: string | null
+      rest?: string | null
       sets: { setLabel: string; weeks: Record<number, { prescWt: any; prescReps: any }> }[]
     }
     type RawDay = { title: string; warmup: ParsedWarmup | null; exercises: RawExercise[] }
@@ -200,7 +215,11 @@ export function parseExcelProgram(buffer: ArrayBuffer): ParsedWeek[] {
         if (j < rows.length) {
           const trailer = rows[j][0]
           if (typeof trailer === 'string' && trailer.includes('📋')) {
-            exercise.coachingNote = trailer.replace('📋', '').trim()
+            // "A1  |  RPE cap 8  |  Rest 30s" -> pair label, rest and the coaching note
+            const t = tidyNotes(trailer.replace('📋', ''))
+            exercise.coachingNote = t.note
+            exercise.rest = t.rest
+            if (t.pair) exercise.name = `${t.pair} ${exercise.name}`
             j++
           }
         }
@@ -221,6 +240,7 @@ export function parseExcelProgram(buffer: ArrayBuffer): ParsedWeek[] {
         localWeek: wb.week,
         absoluteWeek: weekCounter,
         days: [],
+        label: wb.label,
       }
 
       for (const rawDay of rawDays) {
@@ -242,6 +262,7 @@ export function parseExcelProgram(buffer: ArrayBuffer): ParsedWeek[] {
               name: rawEx.name,
               section: rawEx.section,
               coachingNote: rawEx.coachingNote,
+              rest: rawEx.rest ?? null,
               sets: setsThisWeek,
             })
           }
@@ -255,7 +276,9 @@ export function parseExcelProgram(buffer: ArrayBuffer): ParsedWeek[] {
 
   // Nothing in the usual layout? Try the 'one tab per day, weeks left to right' layout
   if (allWeeks.length === 0) return parseExcelAcross(workbook)
-  return mergeDayTabs(allWeeks)
+  // In-season templates (WK A / B / C / D with their dates) become real weeks, then the
+  // CALENDAR, SPEED, PLYO, MOBILITY and ARM CARE tabs are added on the right days
+  return applyPlanExtras(workbook, expandRotations(mergeDayTabs(allWeeks)))
 }
 
 /**
