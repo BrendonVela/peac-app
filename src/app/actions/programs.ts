@@ -109,15 +109,24 @@ export async function createProgram(payload: ProgramPayload) {
   redirect(`/coach/programs/${program.id}`)
 }
 
-export async function assignProgram(programId: string, athleteId: string, startDate?: string, startWeek?: number) {
+export type SeeSetting = { visibility: 'all' | 'ahead' | 'through'; visibleWeeks: number }
+
+export async function assignProgram(programId: string, athleteId: string, startDate?: string, startWeek?: number, see?: SeeSetting) {
   const supabase = createClient()
   const date = startDate && /^\d{4}-\d{2}-\d{2}$/.test(startDate) ? startDate : todayISO()
   const week = Math.max(1, Math.round(startWeek ?? 1) || 1)
+  const seeCols = see && ['all', 'ahead', 'through'].includes(see.visibility)
+    ? { visibility: see.visibility, visible_weeks: Math.max(1, Math.round(see.visibleWeeks) || 1) } : {}
   const { data: existing } = await supabase.from('program_assignments').select('id').eq('program_id', programId).eq('athlete_id', athleteId).maybeSingle()
-  // Only touch the start fields, so phase dates and visibility settings are kept
+  // Only touch the start (and "can see") fields, so phase dates are kept
   let { error } = existing
-    ? await supabase.from('program_assignments').update({ start_date: date, start_week: week }).eq('id', existing.id)
-    : await supabase.from('program_assignments').insert({ program_id: programId, athlete_id: athleteId, start_date: date, start_week: week })
+    ? await supabase.from('program_assignments').update({ start_date: date, start_week: week, ...seeCols }).eq('id', existing.id)
+    : await supabase.from('program_assignments').insert({ program_id: programId, athlete_id: athleteId, start_date: date, start_week: week, ...seeCols })
+  if (error && /visib/.test(error.message)) {
+    ;({ error } = existing
+      ? await supabase.from('program_assignments').update({ start_date: date, start_week: week }).eq('id', existing.id)
+      : await supabase.from('program_assignments').insert({ program_id: programId, athlete_id: athleteId, start_date: date, start_week: week }))
+  }
   if (error && /start_week/.test(error.message)) {
     // Database not updated for "start at week" yet: save the date only
     ;({ error } = existing

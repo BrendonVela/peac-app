@@ -1,17 +1,18 @@
 'use client'
 
 import { useEffect, useMemo, useState } from 'react'
-import { Users, Search, Check, CalendarDays, X, ChevronDown, CornerDownRight } from 'lucide-react'
+import { Users, Search, Check, CalendarDays, X, ChevronDown, CornerDownRight, Eye } from 'lucide-react'
 import { listGroups, assignProgramToGroup, type Group } from '@/app/actions/groups'
 import { groupLabel } from '@/lib/groups'
 import { cn, initials } from '@/lib/utils'
 import { assignProgram, unassignProgram } from '@/app/actions/programs'
 import { Modal } from '@/components/ui/Modal'
 import { Button } from '@/components/ui/Button'
-import { todayISO, formatShortDate } from '@/lib/schedule'
+import { todayISO, formatShortDate, programPhases } from '@/lib/schedule'
 import type { Athlete } from '@/types'
 
-type Assignment = { athleteId: string; startDate: string; startWeek: number }
+type See = 'all' | 'ahead' | 'through'
+type Assignment = { athleteId: string; startDate: string; startWeek: number; visibility?: See; visibleWeeks?: number }
 
 interface Props {
   programId: string
@@ -39,7 +40,23 @@ export function AssignProgramForm({ programId, athletes, assignments, weeks, pla
   const [picked, setPicked] = useState<Pick<Athlete, 'id' | 'name' | 'sport'> | null>(null)
   const [date, setDate] = useState(defaultStart)
   const [week, setWeek] = useState(1)
+  const [see, setSee] = useState('all:0')
   const [error, setError] = useState('')
+  // Assigning a whole team / sub-group
+  const [groupPick, setGroupPick] = useState<Group | null>(null)
+  const [updateExisting, setUpdateExisting] = useState(true)
+
+  const phases = useMemo(() => programPhases(weeks.map(w => ({ title: w.label, week_number: w.n }))), [weeks])
+  const totalWeeks = weeks.length ? Math.max(...weeks.map(w => w.n)) : 1
+  const seeOptions = useMemo(() => [
+    { v: 'all:0', label: 'Everything (all weeks)' },
+    { v: 'ahead:1', label: 'Only the current week' },
+    { v: 'ahead:2', label: 'Current week + 1 week ahead' },
+    { v: 'ahead:4', label: 'Current week + 3 ahead (about a month)' },
+    { v: 'ahead:8', label: 'Current week + 7 ahead (about 2 months)' },
+    ...phases.filter(p => p.lastWeek < totalWeeks).map(p => ({ v: `through:${p.lastWeek}`, label: `Up to the end of ${p.label} (wk ${p.lastWeek})` })),
+  ], [phases, totalWeeks])
+  const seeParts = (v: string) => { const [vis, n] = v.split(':'); return { visibility: vis as See, visibleWeeks: Number(n) || 1 } }
 
   useEffect(() => { listGroups().then(setGroups) }, [])
 
@@ -58,6 +75,16 @@ export function AssignProgramForm({ programId, athletes, assignments, weeks, pla
     setPicked(a)
     setDate(cur?.startDate ?? defaultStart)
     setWeek(cur?.startWeek ?? 1)
+    setSee(cur?.visibility && cur.visibility !== 'all' ? `${cur.visibility}:${cur.visibleWeeks ?? 1}` : 'all:0')
+    setError('')
+  }
+
+  function openGroup(g: Group) {
+    setGroupPick(g)
+    setDate(defaultStart)
+    setWeek(1)
+    setSee('all:0')
+    setUpdateExisting(true)
     setError('')
   }
 
@@ -65,10 +92,10 @@ export function AssignProgramForm({ programId, athletes, assignments, weeks, pla
     if (!picked) return
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) { setError('Pick a start date.'); return }
     setBusy(picked.id); setError('')
-    const res = await assignProgram(programId, picked.id, date, week)
+    const res = await assignProgram(programId, picked.id, date, week, seeParts(see))
     setBusy(null)
     if (res && 'error' in res && res.error) { setError(res.error); return }
-    setAssigned(prev => new Map(prev).set(picked.id, { athleteId: picked.id, startDate: date, startWeek: week }))
+    setAssigned(prev => new Map(prev).set(picked.id, { athleteId: picked.id, startDate: date, startWeek: week, ...seeParts(see) }))
     setPicked(null)
   }
 
@@ -84,21 +111,67 @@ export function AssignProgramForm({ programId, athletes, assignments, weeks, pla
 
   const [openTeam, setOpenTeam] = useState<string | null>(null)
 
-  async function assignGroup(g: Group) {
-    if (!confirm(`Assign this program to everyone in "${groupLabel(g, groups)}" (${g.athleteIds.length}), starting today?`)) return
-    setBusy(`g-${g.id}`); setGroupMsg('')
-    const res = await assignProgramToGroup(programId, g.id)
+  async function assignGroup() {
+    const g = groupPick
+    if (!g) return
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) { setError('Pick a start date.'); return }
+    setBusy(`g-${g.id}`); setGroupMsg(''); setError('')
+    const res = await assignProgramToGroup(programId, g.id, { startDate: date, startWeek: week, ...seeParts(see), updateExisting })
     setBusy(null)
-    if ('error' in res && res.error) { setGroupMsg(res.error); return }
+    if ('error' in res && res.error) { setError(res.error); return }
     if ('ids' in res && res.ids) {
       setAssigned(prev => {
         const next = new Map(prev)
-        res.ids!.forEach(id => { if (!next.has(id)) next.set(id, { athleteId: id, startDate: defaultStart, startWeek: 1 }) })
+        res.ids!.forEach(id => {
+          if (!next.has(id) || updateExisting) next.set(id, { athleteId: id, startDate: date, startWeek: week, ...seeParts(see) })
+        })
         return next
       })
-      setGroupMsg(`Assigned to ${res.added} new athlete${res.added === 1 ? '' : 's'} in ${groupLabel(g, groups)}.`)
+      const upd = res.updated ? ` and updated ${res.updated} already on it` : ''
+      setGroupMsg(`Assigned to ${res.added} new athlete${res.added === 1 ? '' : 's'}${upd} in ${groupLabel(g, groups)}.`)
     }
+    setGroupPick(null)
   }
+
+  // Start date + start week (by phase) + what they can see — same for one athlete or a whole group
+  const phaseIdx = Math.max(0, phases.findIndex(p => week >= p.firstWeek && week <= p.lastWeek))
+  const phase = phases[phaseIdx] ?? { label: 'Week 1', firstWeek: 1, lastWeek: Math.max(1, totalWeeks) }
+  const settings = (who: string) => (
+    <>
+      <label className="block space-y-1.5">
+        <span className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-zinc-400"><CalendarDays className="h-3.5 w-3.5" /> Start date</span>
+        <input type="date" value={date} onChange={e => setDate(e.target.value)} className={inputCls} />
+      </label>
+      {totalWeeks > 1 && (
+        <div className="space-y-1.5">
+          <span className="block text-xs font-semibold uppercase tracking-wide text-zinc-400">Start at</span>
+          <div className="grid gap-2 sm:grid-cols-2">
+            {phases.length > 1 && (
+              <select value={phaseIdx} onChange={e => setWeek(phases[Number(e.target.value)].firstWeek)} className={inputCls} aria-label="Phase">
+                {phases.map((p, i) => <option key={p.firstWeek} value={i}>{p.label}</option>)}
+              </select>
+            )}
+            <select value={week} onChange={e => setWeek(Number(e.target.value))} className={cn(inputCls, phases.length <= 1 && 'sm:col-span-2')} aria-label="Week">
+              {Array.from({ length: phase.lastWeek - phase.firstWeek + 1 }, (_, k) => phase.firstWeek + k).map(w => (
+                <option key={w} value={w}>{phases.length > 1 ? `Week ${w - phase.firstWeek + 1} of phase (wk ${w})` : `Week ${w}`}</option>
+              ))}
+            </select>
+          </div>
+          <span className="block text-xs text-zinc-500">
+            {week > 1 ? `${who} begins with ${weekLabel(week)} on this date. Earlier weeks are skipped.` : 'Starts from the beginning of the program.'}
+          </span>
+        </div>
+      )}
+      <label className="block space-y-1.5">
+        <span className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-zinc-400"><Eye className="h-3.5 w-3.5" /> Athlete can see</span>
+        <select value={see} onChange={e => setSee(e.target.value)} className={inputCls}>
+          {seeOptions.map(o => <option key={o.v} value={o.v}>{o.label}</option>)}
+          {!seeOptions.some(o => o.v === see) && <option value={see}>{see.startsWith('ahead') ? `Current week + ${seeParts(see).visibleWeeks - 1} ahead` : `Up to week ${seeParts(see).visibleWeeks}`}</option>}
+        </select>
+        {see !== 'all:0' && <span className="block text-xs text-amber-300/80">Later weeks stay hidden{see.startsWith('ahead') ? ' and unlock each Monday' : ''}.</span>}
+      </label>
+    </>
+  )
 
   if (athletes.length === 0) {
     return <p className="text-sm text-zinc-500">Add athletes first to assign this program.</p>
@@ -148,7 +221,7 @@ export function AssignProgramForm({ programId, athletes, assignments, weeks, pla
             return (
               <button
                 key={g.id}
-                onClick={() => (hasSubs ? setOpenTeam(openTeam === g.id ? null : g.id) : assignGroup(g))}
+                onClick={() => (hasSubs ? setOpenTeam(openTeam === g.id ? null : g.id) : openGroup(g))}
                 disabled={busy === `g-${g.id}`}
                 className={cn(
                   'flex items-center gap-1 rounded-full border px-3 py-1 text-xs hover:border-blue-500 hover:text-white disabled:opacity-50',
@@ -169,7 +242,7 @@ export function AssignProgramForm({ programId, athletes, assignments, weeks, pla
           {[groups.find(g => g.id === openTeam)!, ...groups.filter(g => g.parentId === openTeam)].map((g, i) => (
             <button
               key={g.id}
-              onClick={() => assignGroup(g)}
+              onClick={() => openGroup(g)}
               disabled={busy === `g-${g.id}`}
               className="rounded-full border border-zinc-700 px-3 py-1 text-xs text-zinc-300 hover:border-blue-500 hover:text-white disabled:opacity-50"
             >
@@ -204,7 +277,7 @@ export function AssignProgramForm({ programId, athletes, assignments, weeks, pla
                   <span className={cn('block truncate text-sm font-semibold', cur ? 'text-white' : 'text-zinc-200')}>{a.name}</span>
                   <span className="block truncate text-xs text-zinc-500">
                     {cur
-                      ? `Starts ${formatShortDate(cur.startDate)}${cur.startWeek > 1 ? ` · at week ${cur.startWeek}` : ''}`
+                      ? `Starts ${formatShortDate(cur.startDate)}${cur.startWeek > 1 ? ` · at week ${cur.startWeek}` : ''}${cur.visibility && cur.visibility !== 'all' ? ' · limited view' : ''}`
                       : a.sport || 'Tap to assign'}
                   </span>
                 </span>
@@ -218,22 +291,8 @@ export function AssignProgramForm({ programId, athletes, assignments, weeks, pla
       <Modal open={!!picked} onClose={() => setPicked(null)} title={picked ? (assigned.has(picked.id) ? `${picked.name}'s start` : `Assign to ${picked.name}`) : ''}>
         {picked && (
           <div className="space-y-4">
-            <label className="block space-y-1.5">
-              <span className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-zinc-400"><CalendarDays className="h-3.5 w-3.5" /> Start date</span>
-              <input type="date" value={date} onChange={e => setDate(e.target.value)} className={inputCls} />
-            </label>
-            {weeks.length > 1 && (
-              <label className="block space-y-1.5">
-                <span className="text-xs font-semibold uppercase tracking-wide text-zinc-400">Start at</span>
-                <select value={week} onChange={e => setWeek(Number(e.target.value))} className={inputCls}>
-                  {weeks.map(w => <option key={w.n} value={w.n}>Week {w.n} · {w.label.replace(/\s*[—-]\s*Week\s*\d+\s*$/i, '')}</option>)}
-                </select>
-                <span className="block text-xs text-zinc-500">
-                  {week > 1 ? `${picked.name.split(' ')[0]} begins with ${weekLabel(week)} on this date. Earlier weeks are skipped.` : 'Starts from the beginning of the program.'}
-                </span>
-              </label>
-            )}
-            <p className="text-xs text-zinc-500">Weeks run Monday to Sunday. More options (phase dates, how far ahead they can see) are on the athlete&apos;s page.</p>
+            {settings(picked.name.split(' ')[0])}
+            <p className="text-xs text-zinc-500">Weeks run Monday to Sunday. Later phase dates can be set on the athlete&apos;s page.</p>
             {error && <p className="text-sm text-red-400">{error}</p>}
             <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
               {assigned.has(picked.id) ? (
@@ -243,6 +302,27 @@ export function AssignProgramForm({ programId, athletes, assignments, weeks, pla
                 <Button variant="ghost" size="sm" onClick={() => setPicked(null)}>Cancel</Button>
                 <Button size="sm" onClick={save} loading={busy === picked.id}>{assigned.has(picked.id) ? 'Save' : 'Assign'}</Button>
               </div>
+            </div>
+          </div>
+        )}
+      </Modal>
+
+      {/* Assign a whole team / sub-group */}
+      <Modal open={!!groupPick} onClose={() => setGroupPick(null)} title={groupPick ? `Assign to ${groupLabel(groupPick, groups)}` : ''}>
+        {groupPick && (
+          <div className="space-y-4">
+            <p className="text-sm text-zinc-400">{groupPick.athleteIds.length} athlete{groupPick.athleteIds.length === 1 ? '' : 's'} — everyone gets these same settings.</p>
+            {settings('Everyone')}
+            {groupPick.athleteIds.some(id => assigned.has(id)) && (
+              <label className="flex items-start gap-2 text-sm text-zinc-300">
+                <input type="checkbox" checked={updateExisting} onChange={e => setUpdateExisting(e.target.checked)} className="mt-0.5 accent-blue-600" />
+                <span>Also change these settings for the {groupPick.athleteIds.filter(id => assigned.has(id)).length} already on this program</span>
+              </label>
+            )}
+            {error && <p className="text-sm text-red-400">{error}</p>}
+            <div className="flex justify-end gap-2 pt-1">
+              <Button variant="ghost" size="sm" onClick={() => setGroupPick(null)}>Cancel</Button>
+              <Button size="sm" onClick={assignGroup} loading={busy === `g-${groupPick.id}`}>Assign {groupPick.athleteIds.length}</Button>
             </div>
           </div>
         )}

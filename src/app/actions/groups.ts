@@ -98,8 +98,17 @@ export async function setGroupMembers(groupId: string, athleteIds: string[]) {
   return { ok: true }
 }
 
-/** Assign a program to everyone in a group (keeps existing start dates) */
-export async function assignProgramToGroup(programId: string, groupId: string) {
+export interface GroupAssignOptions {
+  startDate?: string
+  startWeek?: number
+  visibility?: 'all' | 'ahead' | 'through'
+  visibleWeeks?: number
+  /** Also change start / "can see" for athletes already on the program */
+  updateExisting?: boolean
+}
+
+/** Assign a program to everyone in a group, with one start date / start week / "can see" setting for all */
+export async function assignProgramToGroup(programId: string, groupId: string, opts: GroupAssignOptions = {}) {
   const supabase = createClient()
   const { data: members, error: mErr } = await supabase
     .from('athlete_group_members')
@@ -118,13 +127,34 @@ export async function assignProgramToGroup(programId: string, groupId: string) {
   const toAdd = ids.filter(id => !already.has(id))
   // Plans with real dates start on their own first day
   const { data: prog } = await supabase.from('programs').select('*').eq('id', programId).maybeSingle()
-  const start = (prog as any)?.plan_start ?? todayISO() // eslint-disable-line @typescript-eslint/no-explicit-any
-  if (toAdd.length > 0) {
-    const { error } = await supabase
-      .from('program_assignments')
-      .insert(toAdd.map(athlete_id => ({ program_id: programId, athlete_id, start_date: start })))
-    if (error) return { error: error.message }
+  const start = opts.startDate && /^\d{4}-\d{2}-\d{2}$/.test(opts.startDate) ? opts.startDate : (prog as any)?.plan_start ?? todayISO() // eslint-disable-line @typescript-eslint/no-explicit-any
+  const extra: Record<string, unknown> = {}
+  if (opts.startWeek) extra.start_week = Math.max(1, Math.round(opts.startWeek) || 1)
+  if (opts.visibility && ['all', 'ahead', 'through'].includes(opts.visibility)) {
+    extra.visibility = opts.visibility
+    extra.visible_weeks = Math.max(1, Math.round(opts.visibleWeeks ?? 1) || 1)
   }
+  const tryWrite = async (cols: Record<string, unknown>) => {
+    if (toAdd.length > 0) {
+      const { error } = await supabase
+        .from('program_assignments')
+        .insert(toAdd.map(athlete_id => ({ program_id: programId, athlete_id, start_date: start, ...cols })))
+      if (error) return error
+    }
+    const keep = ids.filter(id => already.has(id))
+    if (opts.updateExisting && keep.length > 0) {
+      const { error } = await supabase
+        .from('program_assignments')
+        .update({ start_date: start, ...cols })
+        .eq('program_id', programId)
+        .in('athlete_id', keep)
+      if (error) return error
+    }
+    return null
+  }
+  let err = await tryWrite(extra)
+  if (err && /start_week|visib/.test(err.message) && Object.keys(extra).length) err = await tryWrite({}) // older database
+  if (err) return { error: err.message }
   revalidatePath(`/coach/programs/${programId}`)
-  return { ok: true, added: toAdd.length, ids }
+  return { ok: true, added: toAdd.length, updated: opts.updateExisting ? ids.length - toAdd.length : 0, ids, start, startWeek: (extra.start_week as number) ?? 1 }
 }
