@@ -782,7 +782,16 @@ export function copenhagenFor(name: string): [string, string | null] | null {
   return ['Copenhagen Plank (long lever)', /as able/.test(n) ? 'As able' : null]
 }
 
+/** "Prone Y-T-W Complex", "Prone YTW", "Prone Y-T-W Raises" -> "Prone Y-T-W" (DB / weighted / incline stay separate) */
+export function proneYtwFor(name: string): [string, string | null] | null {
+  const n = name.toLowerCase().replace(/[\u2010-\u2015\u2212]/g, '-').replace(/\s+/g, ' ').trim()
+  const m = n.match(/^prone (y-?t-?w|ytw|y, ?t,? ?(and |& )?w)( complex| raises?| series)?( ?\((.*)\))?$/)
+  if (!m) return null
+  const inside = name.match(/\((.*)\)\s*$/)?.[1]?.trim()
+  return ['Prone Y-T-W', inside ? inside[0].toUpperCase() + inside.slice(1) : null]
+}
+
 /** The library name for a duplicate name, with any detail to add to the note */
 export function aliasFor(name: string): [string, string | null] | null {
-  return copenhagenFor(name) ?? ALIASES[name.replace(/\s+/g, ' ').trim().toLowerCase()] ?? null
+  return copenhagenFor(name) ?? proneYtwFor(name) ?? ALIASES[name.replace(/\s+/g, ' ').trim().toLowerCase()] ?? null
 }
