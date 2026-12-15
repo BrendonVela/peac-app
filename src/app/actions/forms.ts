@@ -3,6 +3,8 @@
 import { createClient } from '@/lib/supabase/server'
 import { revalidatePath } from 'next/cache'
 import { getActingCoachId } from './viewAs'
+import { athleteMatch } from '@/lib/acting'
+import { myForms } from '@/lib/dueForms'
 import { currentPeriod, hasOptions, isAnswerable, isMissing, type Question, type FormRow, type SubField } from '@/lib/forms'
 
 function cleanFields(fields: SubField[] | undefined): SubField[] {
@@ -107,11 +109,9 @@ export async function submitFormResponse(formId: string, answers: Record<string,
   const supabase = createClient()
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) return { error: 'Not signed in' }
-  const [{ data: athlete }, { data: forms }] = await Promise.all([
-    supabase.from('athletes').select('id').eq('user_id', user.id).maybeSingle(),
-    supabase.rpc('my_forms'),
-  ])
-  const form = ((forms ?? []) as FormRow[]).find(f => f.id === formId)
+  const { data: athlete } = await supabase.from('athletes').select('id').match(await athleteMatch(supabase, user.id)).maybeSingle()
+  const forms = athlete ? await myForms(supabase, athlete.id) : null
+  const form = (forms ?? []).find(f => f.id === formId)
   if (!athlete || !form) return { error: 'This form is no longer available.' }
 
   for (const q of form.questions) {

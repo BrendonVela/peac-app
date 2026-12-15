@@ -5,6 +5,7 @@ import { createClient } from '@/lib/supabase/server'
 import { athleteMatch } from '@/lib/acting'
 import { currentPeriod, FREQ_LABEL, type FormRow } from '@/lib/forms'
 import { FillForm } from './FillForm'
+import { myForms } from '@/lib/dueForms'
 
 export const dynamic = 'force-dynamic'
 
@@ -14,8 +15,8 @@ export default async function FillFormPage({ params }: { params: { id: string } 
   if (!user) redirect('/login')
   const { data: me } = await supabase.from('athletes').select('id').match(await athleteMatch(supabase, user.id)).maybeSingle()
   if (!me) redirect('/login')
-  const { data: forms } = await supabase.rpc('my_forms')
-  const form = ((forms ?? []) as FormRow[]).find(f => f.id === params.id)
+  const forms = await myForms(supabase, me.id)
+  const form = (forms ?? []).find(f => f.id === params.id)
   if (!form) notFound()
   const { data: existing } = await supabase
     .from('form_responses')

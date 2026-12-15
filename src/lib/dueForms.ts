@@ -1,10 +1,19 @@
 import { currentPeriod, type FormRow } from './forms'
 
+/** Forms for this athlete. Works for the athlete and for a coach using "View as". */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export async function myForms(supabase: any, athleteId: string): Promise<FormRow[] | null> {
+  const r = await supabase.rpc('my_forms', { p_athlete: athleteId })
+  if (!r.error) return (r.data ?? []) as FormRow[]
+  const old = await supabase.rpc('my_forms') // before forms_view_as.sql is run
+  return old.error ? null : ((old.data ?? []) as FormRow[])
+}
+
 /** Forms this athlete still needs to fill in for the current day/week (or ever, for one-time forms) */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function getMyForms(supabase: any, athleteId: string) {
-  const { data: forms, error } = await supabase.rpc('my_forms')
-  if (error || !forms) return { due: [] as FormRow[], done: [] as FormRow[] }
+  const forms = await myForms(supabase, athleteId)
+  if (!forms) return { due: [] as FormRow[], done: [] as FormRow[] }
   const list = forms as FormRow[]
   const { data: resp } = await supabase
     .from('form_responses')
