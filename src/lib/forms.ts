@@ -2,7 +2,8 @@
 
 import { todayISO, startOfWeek } from './schedule'
 
-export type QuestionType = 'scale' | 'yesno' | 'text' | 'number' | 'choice' | 'multi'
+// 'section' is a heading (no answer); 'date' is a date picker
+export type QuestionType = 'scale' | 'yesno' | 'text' | 'number' | 'choice' | 'multi' | 'date' | 'section'
 
 export interface Question {
   id: string
@@ -10,6 +11,12 @@ export interface Question {
   type: QuestionType
   options?: string[]
   required?: boolean
+  /** Small text under the question or section heading */
+  help?: string
+  /** Shown after a number box, e.g. "lbs", "sec", "yrs" */
+  unit?: string
+  /** Choice / multi: picking "Other" opens a box to type in */
+  other?: boolean
 }
 
 export interface FormRow {
@@ -41,6 +48,16 @@ export const TYPE_LABEL: Record<QuestionType, string> = {
   number: 'Number',
   choice: 'Pick one',
   multi: 'Pick all that apply',
+  date: 'Date',
+  section: 'Section heading',
+}
+
+/** Questions that take an answer (section headings don't) */
+export const isAnswerable = (q: Pick<Question, 'type'>) => q.type !== 'section'
+
+/** "Please answer" check for required questions */
+export function isBlank(v: unknown): boolean {
+  return v === undefined || v === null || v === '' || (Array.isArray(v) && v.length === 0) || (typeof v === 'string' && /^Other:\s*$/.test(v))
 }
 
 export const hasOptions = (t: QuestionType) => t === 'choice' || t === 'multi'

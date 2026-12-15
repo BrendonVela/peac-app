@@ -3,11 +3,12 @@
 import { createClient } from '@/lib/supabase/server'
 import { parseFormText, type FormDraft } from '@/lib/formParse'
 import { pdfToLines } from '@/lib/pdfLines'
+import { parsePdfFormLayout } from '@/lib/pdfForm'
 import { parseHtmlForm } from '@/lib/htmlForm'
 import type { QuestionType } from '@/lib/forms'
 
 const MODEL = process.env.ANTHROPIC_MODEL || 'claude-sonnet-5-5'
-const TYPES: QuestionType[] = ['scale', 'yesno', 'text', 'number', 'choice', 'multi']
+const TYPES: QuestionType[] = ['scale', 'yesno', 'text', 'number', 'choice', 'multi', 'date', 'section']
 
 type Result = { draft: FormDraft } | { error: string }
 
@@ -34,7 +35,7 @@ function finish(d: FormDraft, name: string): Result {
     // PEAC already knows athletes' names and emails, and the public link asks for them
     .filter(q => !/^(your |full |first |athlete'?s? )?(name|e-?mail( address)?)$/i.test(q.label.trim()))
     .map(q => ({ ...q, label: q.label.slice(0, 300), options: q.options?.filter(Boolean).slice(0, 40) }))
-  if (questions.length === 0) {
+  if (questions.filter(q => q.type !== 'section').length === 0) {
     return { error: "Couldn't find any questions in that file. Try copying the questions and using Paste text instead." }
   }
   return { draft: { title: (d.title || fallback).slice(0, 120), description: (d.description || '').slice(0, 300), questions } }
@@ -101,6 +102,11 @@ export async function parseFormFile(formData: FormData): Promise<Result> {
   try {
     // PDF
     if (type === 'application/pdf' || /\.pdf$/i.test(name)) {
+      // Laid-out forms (labels, boxes, check boxes, tables): read by position, keeping the sections
+      try {
+        const laid = await parsePdfFormLayout(new Uint8Array(buf))
+        if (laid) return finish(laid, name)
+      } catch (e) { console.error('[form-import] layout', e) }
       const ai = await aiRead({ type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: buf.toString('base64') } })
       if (ai) return finish(ai, name)
       return finish(parseFormText(await pdfToLines(new Uint8Array(buf))), name)

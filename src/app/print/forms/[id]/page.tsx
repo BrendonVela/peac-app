@@ -1,7 +1,7 @@
 import { redirect, notFound } from 'next/navigation'
 import { createClient } from '@/lib/supabase/server'
 import { coachMatch } from '@/lib/acting'
-import { formatAnswer, FREQ_LABEL, type FormRow } from '@/lib/forms'
+import { formatAnswer, FREQ_LABEL, isAnswerable, type FormRow } from '@/lib/forms'
 import { PrintBar } from './PrintBar'
 
 export const dynamic = 'force-dynamic'
@@ -15,6 +15,8 @@ export default async function PrintFormResponses({ params, searchParams }: { par
   const { data: form } = await supabase.from('forms').select('*').eq('id', params.id).maybeSingle()
   if (!form || !coach) notFound()
   const f = form as FormRow
+  // Section headings have no answers
+  const qs = f.questions.filter(isAnswerable)
 
   let q = supabase.from('form_responses').select('id, athlete_id, period, answers, submitted_at').eq('form_id', f.id).order('submitted_at', { ascending: false }).limit(500)
   let lq = supabase.from('form_leads').select('id, name, email, answers, submitted_at').eq('form_id', f.id).order('submitted_at', { ascending: false }).limit(500)
@@ -59,7 +61,7 @@ export default async function PrintFormResponses({ params, searchParams }: { par
               </p>
             </header>
             <ol className="space-y-3">
-              {f.questions.map((qq, i) => (
+              {qs.map((qq, i) => (
                 <li key={qq.id} className="break-inside-avoid border-b border-zinc-200 pb-2">
                   <p className="text-sm font-semibold">{i + 1}. {qq.label}</p>
                   <p className="mt-0.5 text-sm text-zinc-800 whitespace-pre-wrap">{formatAnswer(qq, r.answers?.[qq.id])}</p>

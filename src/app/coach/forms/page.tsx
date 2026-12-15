@@ -57,7 +57,7 @@ export default async function CoachFormsPage() {
                 <Link href={`/coach/forms/${f.id}`} className="flex-1 min-w-0">
                   <p className="font-semibold text-white truncate">{f.title}</p>
                   <p className="text-xs text-zinc-500">
-                    {FREQ_LABEL[f.frequency]} · {f.questions.length} question{f.questions.length === 1 ? '' : 's'} · {countBy.get(f.id) ?? 0} responses
+                    {FREQ_LABEL[f.frequency]} · {f.questions.filter(q => q.type !== 'section').length} question{f.questions.filter(q => q.type !== 'section').length === 1 ? '' : 's'} · {countBy.get(f.id) ?? 0} responses
                   </p>
                 </Link>
                 {f.public_slug && f.active && <CopyLink slug={f.public_slug} />}

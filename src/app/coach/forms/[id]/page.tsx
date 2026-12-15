@@ -4,7 +4,7 @@ import { ArrowLeft, FileText } from 'lucide-react'
 import { createClient } from '@/lib/supabase/server'
 import { coachMatch } from '@/lib/acting'
 import { Card, CardContent } from '@/components/ui/Card'
-import { FREQ_LABEL, formatAnswer, type FormRow } from '@/lib/forms'
+import { FREQ_LABEL, formatAnswer, isAnswerable, type FormRow } from '@/lib/forms'
 import { ExportCsvButton, ExportExcelButton } from './ExportCsvButton'
 import { cn, initials } from '@/lib/utils'
 
@@ -18,6 +18,8 @@ export default async function FormResponsesPage({ params, searchParams }: { para
   const { data: form } = await supabase.from('forms').select('*').eq('id', params.id).maybeSingle()
   if (!form || !coach) notFound()
   const f = form as FormRow
+  // Section headings have no answers
+  const qs = f.questions.filter(isAnswerable)
 
   const [{ data: responses }, { data: athletes }, { data: leads }] = await Promise.all([
     supabase.from('form_responses').select('id, athlete_id, period, answers, submitted_at').eq('form_id', f.id).order('submitted_at', { ascending: false }).limit(1000),
@@ -35,13 +37,13 @@ export default async function FormResponsesPage({ params, searchParams }: { para
 
   const fmtDate = (iso: string) => new Date(iso).toLocaleString('en-US', { timeZone: 'America/Los_Angeles', month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' })
   const csv = [
-    ['Name', 'Email', 'From', 'Submitted', ...f.questions.map(q => q.label)],
-    ...rows.map(r => [nameFor(r), r.email ?? '', r.lead ? 'Public link' : 'Athlete', fmtDate(r.submitted_at), ...f.questions.map(q => formatAnswer(q, r.answers?.[q.id]))]),
+    ['Name', 'Email', 'From', 'Submitted', ...qs.map(q => q.label)],
+    ...rows.map(r => [nameFor(r), r.email ?? '', r.lead ? 'Public link' : 'Athlete', fmtDate(r.submitted_at), ...qs.map(q => formatAnswer(q, r.answers?.[q.id]))]),
   ]
   // Easy-to-read list: one line per answer
   const list = [
     ['Name', 'Email', 'Submitted', '#', 'Question', 'Answer'],
-    ...rows.flatMap(r => f.questions.map((q, i) => [nameFor(r), r.email ?? '', fmtDate(r.submitted_at), i + 1, q.label, formatAnswer(q, r.answers?.[q.id])])),
+    ...rows.flatMap(r => qs.map((q, i) => [nameFor(r), r.email ?? '', fmtDate(r.submitted_at), i + 1, q.label, formatAnswer(q, r.answers?.[q.id])])),
   ]
   const byQuestion = searchParams.view === 'question'
   const flagged = (q: (typeof f.questions)[number], v: unknown) =>
@@ -49,7 +51,7 @@ export default async function FormResponsesPage({ params, searchParams }: { para
   const safe = f.title.replace(/[^\w]+/g, '-')
 
   // Totals per question (for the "By question" view)
-  const summary = f.questions.map(q => {
+  const summary = qs.map(q => {
     const vals = rows.map(r => ({ who: nameFor(r), v: r.answers?.[q.id] })).filter(x => x.v !== undefined && x.v !== null && x.v !== '' && !(Array.isArray(x.v) && x.v.length === 0))
     const counts = new Map<string, number>()
     vals.forEach(({ v }) => (Array.isArray(v) ? v : [formatAnswer(q, v)]).forEach(k => counts.set(String(k), (counts.get(String(k)) ?? 0) + 1)))
@@ -58,9 +60,9 @@ export default async function FormResponsesPage({ params, searchParams }: { para
     return {
       q,
       answered: vals.length,
-      tally: q.type === 'text' ? [] : order.filter(k => counts.has(k)).map(k => ({ label: k, n: counts.get(k)! })).sort((a, b) => (q.type === 'scale' || q.type === 'number' ? Number(a.label) - Number(b.label) : 0)),
+      tally: q.type === 'text' || q.type === 'date' ? [] : order.filter(k => counts.has(k)).map(k => ({ label: k, n: counts.get(k)! })).sort((a, b) => (q.type === 'scale' || q.type === 'number' ? Number(a.label) - Number(b.label) : 0)),
       avg: (q.type === 'scale' || q.type === 'number') && nums.length ? nums.reduce((a, b) => a + b, 0) / nums.length : null,
-      texts: q.type === 'text' ? vals.map(x => ({ who: x.who, text: String(x.v) })) : [],
+      texts: q.type === 'text' || q.type === 'date' ? vals.map(x => ({ who: x.who, text: String(x.v) })) : [],
     }
   })
 
@@ -73,7 +75,7 @@ export default async function FormResponsesPage({ params, searchParams }: { para
         <Link href="/coach/forms" className="mt-1.5 text-zinc-400 hover:text-white" aria-label="Back to forms"><ArrowLeft className="w-5 h-5" /></Link>
         <div className="flex-1 min-w-[14rem]">
           <h1>{f.title}</h1>
-          <p className="mt-1 text-sm text-zinc-400">{FREQ_LABEL[f.frequency]} · {rows.length} {rows.length === 1 ? 'response' : 'responses'} · {f.questions.length} questions</p>
+          <p className="mt-1 text-sm text-zinc-400">{FREQ_LABEL[f.frequency]} · {rows.length} {rows.length === 1 ? 'response' : 'responses'} · {qs.length} questions</p>
         </div>
         <div className="flex flex-wrap gap-2">
           <a href={`/print/forms/${f.id}`} className={btn}><FileText className="w-3.5 h-3.5" /> PDF (all)</a>
@@ -110,13 +112,13 @@ export default async function FormResponsesPage({ params, searchParams }: { para
                   <span className="block font-semibold text-white">{nameFor(r)}</span>
                   <span className="block text-xs text-zinc-500">{fmtDate(r.submitted_at)}{r.lead ? ` · ${r.email} · public link` : ''}</span>
                 </span>
-                {f.questions.some(q => flagged(q, r.answers?.[q.id])) && <span className="rounded-full bg-red-500/15 px-2.5 py-0.5 text-xs font-semibold text-red-300">Needs a look</span>}
+                {qs.some(q => flagged(q, r.answers?.[q.id])) && <span className="rounded-full bg-red-500/15 px-2.5 py-0.5 text-xs font-semibold text-red-300">Needs a look</span>}
                 <a href={`/print/forms/${f.id}?${r.lead ? 'l' : 'r'}=${r.id}`} className="rounded-lg border border-zinc-700 px-2.5 py-1 text-xs text-zinc-300 hover:text-white">PDF</a>
                 <span className="text-xs text-zinc-500 group-open:hidden">Show</span>
                 <span className="hidden text-xs text-zinc-500 group-open:inline">Hide</span>
               </summary>
               <dl className="grid gap-x-6 border-t border-line px-5 py-4 sm:grid-cols-2">
-                {f.questions.map((q, k) => {
+                {qs.map((q, k) => {
                   const v = r.answers?.[q.id]
                   return (
                     <div key={q.id} className="border-b border-line/60 py-2.5 last:border-0 sm:[&:nth-last-child(2)]:border-0">

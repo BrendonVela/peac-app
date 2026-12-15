@@ -33,7 +33,7 @@ export default async function AthleteFormsPage() {
             <Link key={f.id} href={`/athlete/forms/${f.id}`} className="flex items-center gap-3 rounded-xl border border-amber-500/30 bg-zinc-900 px-4 py-3 hover:border-amber-500/60">
               <span className="flex-1 min-w-0">
                 <span className="block text-white font-medium truncate">{f.title}</span>
-                <span className="block text-xs text-zinc-500">{FREQ_LABEL[f.frequency]} · {f.questions.length} questions</span>
+                <span className="block text-xs text-zinc-500">{FREQ_LABEL[f.frequency]} · {f.questions.filter(q => q.type !== 'section').length} questions</span>
               </span>
               <ChevronRight className="w-5 h-5 text-zinc-500" />
             </Link>

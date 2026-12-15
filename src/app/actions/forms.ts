@@ -3,7 +3,7 @@
 import { createClient } from '@/lib/supabase/server'
 import { revalidatePath } from 'next/cache'
 import { getActingCoachId } from './viewAs'
-import { currentPeriod, hasOptions, type Question, type FormRow } from '@/lib/forms'
+import { currentPeriod, hasOptions, isAnswerable, isBlank, type Question, type FormRow } from '@/lib/forms'
 
 function clean(questions: Question[]): Question[] {
   return questions
@@ -11,8 +11,11 @@ function clean(questions: Question[]): Question[] {
       id: q.id || Math.random().toString(36).slice(2, 10),
       label: String(q.label ?? '').trim(),
       type: q.type,
-      required: !!q.required,
+      required: isAnswerable(q) ? !!q.required : false,
       ...(hasOptions(q.type) ? { options: (q.options ?? []).map(o => o.trim()).filter(Boolean) } : {}),
+      ...(q.help?.trim() ? { help: q.help.trim().slice(0, 600) } : {}),
+      ...((q.type === 'number' || q.type === 'text') && q.unit?.trim() ? { unit: q.unit.trim().slice(0, 20) } : {}),
+      ...(hasOptions(q.type) && q.other ? { other: true } : {}),
     }))
     .filter(q => q.label)
 }
@@ -92,8 +95,7 @@ export async function submitFormResponse(formId: string, answers: Record<string,
   if (!athlete || !form) return { error: 'This form is no longer available.' }
 
   for (const q of form.questions) {
-    const v = answers[q.id]
-    if (q.required && (v === undefined || v === null || v === '' || (Array.isArray(v) && v.length === 0))) return { error: `Please answer: ${q.label}` }
+    if (isAnswerable(q) && q.required && isBlank(answers[q.id])) return { error: `Please answer: ${q.label}` }
   }
   const { error } = await supabase.from('form_responses').upsert(
     { form_id: formId, athlete_id: athlete.id, period: currentPeriod(form.frequency), answers, submitted_at: new Date().toISOString() },

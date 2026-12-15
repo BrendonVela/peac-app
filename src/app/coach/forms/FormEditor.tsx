@@ -115,7 +115,7 @@ export function FormEditor({ form, trigger, draft, defaultOpen = false, onClosed
         <div className="space-y-4">
           {draft && (
             <p className="rounded-lg border border-blue-500/30 bg-blue-500/10 px-3 py-2 text-xs text-blue-100">
-              We read {draft.questions.length} questions from your file. Check each one (wording, answer type, options), then tap <b>Save form</b>.
+              We read {draft.questions.filter(q => q.type !== 'section').length} questions in {draft.questions.filter(q => q.type === 'section').length} sections from your file. Check each one (wording, answer type, options), then tap <b>Save form</b>.
             </p>
           )}
           {!form && !draft && (
@@ -144,23 +144,38 @@ export function FormEditor({ form, trigger, draft, defaultOpen = false, onClosed
 
           <div className="space-y-3">
             {questions.map((q, i) => (
-              <div key={q.id} className="rounded-lg border border-zinc-800 bg-zinc-800/30 p-3 space-y-2">
+              <div key={q.id} className={cn('rounded-lg border p-3 space-y-2', q.type === 'section' ? 'border-blue-600/40 bg-blue-600/5' : 'border-zinc-800 bg-zinc-800/30')}>
                 <div className="flex items-center gap-2">
-                  <span className="text-xs text-zinc-500 w-5">{i + 1}.</span>
-                  <input value={q.label} onChange={e => update(i, { label: e.target.value })} placeholder="Question" className={inputCls} />
+                  <span className="text-xs text-zinc-500 w-5">{q.type === 'section' ? '§' : `${questions.slice(0, i + 1).filter(x => x.type !== 'section').length}.`}</span>
+                  <input value={q.label} onChange={e => update(i, { label: e.target.value })} placeholder={q.type === 'section' ? 'Section heading' : 'Question'} className={cn(inputCls, q.type === 'section' && 'font-semibold uppercase')} />
                 </div>
                 <div className="flex flex-wrap items-center gap-2 pl-7">
                   <select value={q.type} onChange={e => update(i, { type: e.target.value as QuestionType, options: hasOptions(e.target.value as QuestionType) ? (q.options?.length ? q.options : ['', '']) : undefined })} className="bg-zinc-800 border border-zinc-700 rounded-md px-2 py-1.5 text-xs text-white">
                     {Object.entries(TYPE_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
                   </select>
-                  <label className="flex items-center gap-1.5 text-xs text-zinc-400">
-                    <input type="checkbox" checked={!!q.required} onChange={e => update(i, { required: e.target.checked })} className="accent-blue-600" /> Required
-                  </label>
+                  {q.type !== 'section' && (
+                    <label className="flex items-center gap-1.5 text-xs text-zinc-400">
+                      <input type="checkbox" checked={!!q.required} onChange={e => update(i, { required: e.target.checked })} className="accent-blue-600" /> Required
+                    </label>
+                  )}
+                  {q.type === 'number' && (
+                    <input value={q.unit ?? ''} onChange={e => update(i, { unit: e.target.value })} placeholder="Unit (lbs)" className="w-24 bg-zinc-800 border border-zinc-700 rounded-md px-2 py-1 text-xs text-white placeholder-zinc-500" />
+                  )}
+                  {hasOptions(q.type) && (
+                    <label className="flex items-center gap-1.5 text-xs text-zinc-400">
+                      <input type="checkbox" checked={!!q.other} onChange={e => update(i, { other: e.target.checked })} className="accent-blue-600" /> &quot;Other&quot; box
+                    </label>
+                  )}
                   <span className="flex-1" />
                   <button onClick={() => move(i, -1)} className="p-1 text-zinc-500 hover:text-white"><ArrowUp className="w-3.5 h-3.5" /></button>
                   <button onClick={() => move(i, 1)} className="p-1 text-zinc-500 hover:text-white"><ArrowDown className="w-3.5 h-3.5" /></button>
                   <button onClick={() => setQuestions(qs => qs.filter((_, k) => k !== i))} className="p-1 text-zinc-500 hover:text-red-400"><Trash2 className="w-3.5 h-3.5" /></button>
                 </div>
+                {(q.type === 'section' || q.help) && (
+                  <div className="pl-7">
+                    <input value={q.help ?? ''} onChange={e => update(i, { help: e.target.value })} placeholder="Small text under it (optional)" className={cn(inputCls, 'py-1.5 text-xs')} />
+                  </div>
+                )}
                 {hasOptions(q.type) && (
                   <div className="pl-7 space-y-1.5">
                     {(q.options ?? []).map((o, k) => (
@@ -174,9 +189,14 @@ export function FormEditor({ form, trigger, draft, defaultOpen = false, onClosed
                 )}
               </div>
             ))}
-            <button onClick={() => setQuestions(qs => [...qs, { id: newId(), label: '', type: 'text' }])} className="flex items-center gap-1.5 text-sm text-blue-400 hover:text-blue-300">
-              <Plus className="w-4 h-4" /> Add question
-            </button>
+            <div className="flex flex-wrap gap-4">
+              <button onClick={() => setQuestions(qs => [...qs, { id: newId(), label: '', type: 'text' }])} className="flex items-center gap-1.5 text-sm text-blue-400 hover:text-blue-300">
+                <Plus className="w-4 h-4" /> Add question
+              </button>
+              <button onClick={() => setQuestions(qs => [...qs, { id: newId(), label: '', type: 'section' }])} className="flex items-center gap-1.5 text-sm text-blue-400 hover:text-blue-300">
+                <Plus className="w-4 h-4" /> Add section heading
+              </button>
+            </div>
           </div>
 
           <div className="space-y-2 rounded-lg border border-zinc-800 p-3">

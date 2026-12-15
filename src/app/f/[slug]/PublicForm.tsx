@@ -3,7 +3,8 @@
 import { useState } from 'react'
 import { CheckCircle2, Download } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
-import { formatAnswer, type Question } from '@/lib/forms'
+import { formatAnswer, isAnswerable, isBlank, type Question } from '@/lib/forms'
+import { QuestionInput, SectionHeading } from '@/components/form/QuestionInput'
 import { cn } from '@/lib/utils'
 
 const inputCls = 'w-full rounded-xl border border-zinc-700 bg-zinc-800 px-3 py-3 text-base text-white placeholder-zinc-500 focus:outline-none focus:ring-2 focus:ring-blue-500'
@@ -24,10 +25,7 @@ export function PublicForm({ slug, title, questions, brand }: { slug: string; ti
     setError('')
     if (!name.trim()) return setError('Please enter your name.')
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email.trim())) return setError('Please enter a valid email.')
-    const missing = questions.find(q => {
-      const v = answers[q.id]
-      return q.required && (v === undefined || v === '' || (Array.isArray(v) && v.length === 0))
-    })
+    const missing = questions.find(q => isAnswerable(q) && q.required && isBlank(answers[q.id]))
     if (missing) {
       document.getElementById(`pq-${missing.id}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' })
       return setError(`Please answer: ${missing.label}`)
@@ -62,11 +60,13 @@ export function PublicForm({ slug, title, questions, brand }: { slug: string; ti
           <p className="text-lg font-bold">{title}</p>
           <p className="text-sm text-zinc-400">{name} · {email}</p>
           <ol className="space-y-2">
-            {questions.map((q, i) => (
+            {questions.map(q => isAnswerable(q) ? (
               <li key={q.id} className="border-b border-line pb-2 text-sm">
-                <p className="font-semibold">{i + 1}. {q.label}</p>
+                <p className="font-semibold">{q.label}</p>
                 <p className="text-zinc-300">{formatAnswer(q, answers[q.id])}</p>
               </li>
+            ) : (
+              <li key={q.id} className="pt-2 text-sm font-bold uppercase tracking-wide">{q.label}</li>
             ))}
           </ol>
         </div>
@@ -89,45 +89,16 @@ export function PublicForm({ slug, title, questions, brand }: { slug: string; ti
       </div>
 
       {questions.map((q, i) => {
-        const v = answers[q.id]
-        const picked = Array.isArray(v) ? (v as string[]) : []
+        if (!isAnswerable(q)) return <SectionHeading key={q.id} q={q} />
+        const n = questions.slice(0, i + 1).filter(isAnswerable).length
         return (
           <fieldset key={q.id} id={`pq-${q.id}`} className="rounded-2xl border border-line bg-panel p-4 space-y-3">
             <legend className="sr-only">{q.label}</legend>
-            <p className="text-sm font-semibold text-white">{i + 1}. {q.label}{q.required && <span className="text-red-400"> *</span>}</p>
-            {q.type === 'scale' && (
-              <div className="grid grid-cols-10 gap-1">
-                {Array.from({ length: 10 }, (_, k) => k + 1).map(n => (
-                  <button type="button" key={n} onClick={() => set(q.id, n)} aria-pressed={v === n} className={cn('h-11 rounded-lg border text-sm font-bold', v === n ? 'border-blue-500 bg-blue-600 text-white' : 'border-zinc-700 bg-zinc-800 text-zinc-300')}>{n}</button>
-                ))}
-              </div>
-            )}
-            {q.type === 'yesno' && (
-              <div className="flex gap-2">
-                <button type="button" onClick={() => set(q.id, true)} aria-pressed={v === true} className={pill(v === true)}>Yes</button>
-                <button type="button" onClick={() => set(q.id, false)} aria-pressed={v === false} className={pill(v === false)}>No</button>
-              </div>
-            )}
-            {q.type === 'choice' && (
-              <div className="flex flex-wrap gap-2">
-                {(q.options ?? []).map(o => <button type="button" key={o} onClick={() => set(q.id, o)} aria-pressed={v === o} className={pill(v === o)}>{o}</button>)}
-              </div>
-            )}
-            {q.type === 'multi' && (
-              <div className="flex flex-wrap gap-2">
-                {(q.options ?? []).map(o => {
-                  const on = picked.includes(o)
-                  return <button type="button" key={o} onClick={() => set(q.id, on ? picked.filter(x => x !== o) : [...picked, o])} aria-pressed={on} className={pill(on)}>{on ? '✓ ' : ''}{o}</button>
-                })}
-                <p className="basis-full text-xs text-zinc-500">Pick all that apply.</p>
-              </div>
-            )}
-            {q.type === 'number' && (
-              <input value={String(v ?? '')} onChange={e => set(q.id, e.target.value === '' ? '' : Number(e.target.value.replace(/[^\d.]/g, '')))} inputMode="decimal" className={inputCls} />
-            )}
-            {q.type === 'text' && (
-              <textarea value={String(v ?? '')} onChange={e => set(q.id, e.target.value.slice(0, 2000))} rows={2} className={cn(inputCls, 'resize-none')} />
-            )}
+            <div>
+              <p className="text-sm font-semibold text-white">{n}. {q.label}{q.required && <span className="text-red-400"> *</span>}</p>
+              {q.help && <p className="mt-0.5 text-xs text-zinc-500">{q.help}</p>}
+            </div>
+            <QuestionInput q={q} value={answers[q.id]} onChange={v => set(q.id, v)} size="lg" />
           </fieldset>
         )
       })}

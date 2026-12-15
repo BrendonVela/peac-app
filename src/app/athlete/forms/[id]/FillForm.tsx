@@ -7,7 +7,8 @@ import { normalizeNumbers } from '@/lib/voice/parse'
 import { useRouter } from 'next/navigation'
 import { Button } from '@/components/ui/Button'
 import { submitFormResponse } from '@/app/actions/forms'
-import type { FormRow } from '@/lib/forms'
+import { isAnswerable, type FormRow } from '@/lib/forms'
+import { QuestionInput, SectionHeading } from '@/components/form/QuestionInput'
 import { cn } from '@/lib/utils'
 
 export function FillForm({ form, initial }: { form: FormRow; initial: Record<string, unknown> }) {
@@ -48,10 +49,11 @@ export function FillForm({ form, initial }: { form: FormRow; initial: Record<str
     const alive = () => runId.current === id
     if (!getVoiceSettings().enabled) return
     if (!getVoiceSettings().autoListen || !canListen()) { await speak(`${form.title}. Fill in each question on the screen, then tap submit.`); return }
-    await speak(`${form.title}. ${form.questions.length} questions.`)
+    await speak(`${form.title}. ${form.questions.filter(isAnswerable).length} questions.`)
     for (let i = 0; i < form.questions.length; i++) {
       if (!alive()) return
       const q = form.questions[i]
+      if (!isAnswerable(q)) continue
       setActiveQ(i)
       document.getElementById(`fq-${q.id}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' })
       const how = q.type === 'scale' ? ' From 1 to 10.' : q.type === 'yesno' ? ' Yes or no.' : q.type === 'choice' ? ` Say ${(q.options ?? []).join(', or ')}.` : q.type === 'multi' ? ` Say any that apply: ${(q.options ?? []).join(', ')}.` : ''
@@ -107,49 +109,19 @@ export function FillForm({ form, initial }: { form: FormRow; initial: Record<str
           <Mic className="w-4 h-4" /> Fill it out loud
         </button>
       )}
-      {form.questions.map((q, i) => (
-        <div key={q.id} id={`fq-${q.id}`} className={cn('rounded-xl border bg-zinc-900 p-4 space-y-3', activeQ === i ? 'border-blue-500 ring-2 ring-blue-500/30' : 'border-zinc-800')}>
-          <p className="text-sm font-medium text-white">{i + 1}. {q.label}{q.required && <span className="text-red-400"> *</span>}</p>
-          {q.type === 'scale' && (
-            <div className="grid grid-cols-10 gap-1">
-              {Array.from({ length: 10 }, (_, k) => k + 1).map(n => (
-                <button key={n} onClick={() => set(q.id, n)} className={cn('h-10 rounded-md text-sm font-semibold border', answers[q.id] === n ? 'bg-blue-600 border-blue-600 text-white' : 'bg-zinc-800 border-zinc-700 text-zinc-300')}>{n}</button>
-              ))}
+      {form.questions.map((q, i) => {
+        if (!isAnswerable(q)) return <SectionHeading key={q.id} q={q} />
+        const n = form.questions.slice(0, i + 1).filter(isAnswerable).length
+        return (
+          <div key={q.id} id={`fq-${q.id}`} className={cn('rounded-xl border bg-zinc-900 p-4 space-y-3', activeQ === i ? 'border-blue-500 ring-2 ring-blue-500/30' : 'border-zinc-800')}>
+            <div>
+              <p className="text-sm font-medium text-white">{n}. {q.label}{q.required && <span className="text-red-400"> *</span>}</p>
+              {q.help && <p className="mt-0.5 text-xs text-zinc-500">{q.help}</p>}
             </div>
-          )}
-          {q.type === 'yesno' && (
-            <div className="flex gap-2">
-              <button onClick={() => set(q.id, true)} className={pill(answers[q.id] === true)}>Yes</button>
-              <button onClick={() => set(q.id, false)} className={pill(answers[q.id] === false)}>No</button>
-            </div>
-          )}
-          {q.type === 'choice' && (
-            <div className="flex flex-wrap gap-2">
-              {(q.options ?? []).map(o => <button key={o} onClick={() => set(q.id, o)} className={pill(answers[q.id] === o)}>{o}</button>)}
-            </div>
-          )}
-          {q.type === 'multi' && (
-            <div className="flex flex-wrap gap-2">
-              {(q.options ?? []).map(o => {
-                const picked = Array.isArray(answers[q.id]) ? (answers[q.id] as string[]) : []
-                const on = picked.includes(o)
-                return (
-                  <button key={o} onClick={() => set(q.id, on ? picked.filter(x => x !== o) : [...picked, o])} aria-pressed={on} className={pill(on)}>
-                    {on ? '✓ ' : ''}{o}
-                  </button>
-                )
-              })}
-              <p className="basis-full text-xs text-zinc-500">Pick all that apply.</p>
-            </div>
-          )}
-          {q.type === 'number' && (
-            <input value={String(answers[q.id] ?? '')} onChange={e => set(q.id, e.target.value === '' ? '' : Number(e.target.value.replace(/[^\d.]/g, '')))} inputMode="decimal" className={inputCls} />
-          )}
-          {q.type === 'text' && (
-            <textarea value={String(answers[q.id] ?? '')} onChange={e => set(q.id, e.target.value)} rows={2} className={cn(inputCls, 'resize-none')} />
-          )}
-        </div>
-      ))}
+            <QuestionInput q={q} value={answers[q.id]} onChange={v => set(q.id, v)} />
+          </div>
+        )
+      })}
       {error && <p className="text-sm text-red-400">{error}</p>}
       <Button onClick={submit} loading={busy} className="w-full" size="lg">Submit</Button>
     </div>
