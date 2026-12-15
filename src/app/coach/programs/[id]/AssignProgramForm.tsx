@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useMemo, useState } from 'react'
-import { Users, Search, Check, CalendarDays, X } from 'lucide-react'
+import { Users, Search, Check, CalendarDays, X, ChevronDown, CornerDownRight } from 'lucide-react'
 import { listGroups, assignProgramToGroup, type Group } from '@/app/actions/groups'
 import { groupLabel } from '@/lib/groups'
 import { cn, initials } from '@/lib/utils'
@@ -82,6 +82,8 @@ export function AssignProgramForm({ programId, athletes, assignments, weeks, pla
     setPicked(null)
   }
 
+  const [openTeam, setOpenTeam] = useState<string | null>(null)
+
   async function assignGroup(g: Group) {
     if (!confirm(`Assign this program to everyone in "${groupLabel(g, groups)}" (${g.athleteIds.length}), starting today?`)) return
     setBusy(`g-${g.id}`); setGroupMsg('')
@@ -141,17 +143,39 @@ export function AssignProgramForm({ programId, athletes, assignments, weeks, pla
       {groups.length > 0 && (
         <div className="flex flex-wrap items-center gap-2">
           <span className="flex items-center gap-1.5 text-xs text-zinc-500"><Users className="h-3.5 w-3.5" /> Assign a whole group:</span>
-          {groups.map(g => (
+          {groups.filter(g => !g.parentId).map(g => {
+            const hasSubs = groups.some(x => x.parentId === g.id)
+            return (
+              <button
+                key={g.id}
+                onClick={() => (hasSubs ? setOpenTeam(openTeam === g.id ? null : g.id) : assignGroup(g))}
+                disabled={busy === `g-${g.id}`}
+                className={cn(
+                  'flex items-center gap-1 rounded-full border px-3 py-1 text-xs hover:border-blue-500 hover:text-white disabled:opacity-50',
+                  openTeam === g.id ? 'border-blue-500 bg-blue-600/20 text-white' : 'border-zinc-700 text-zinc-300'
+                )}
+              >
+                {g.name} ({g.athleteIds.length})
+                {hasSubs && <ChevronDown className={cn('h-3 w-3 transition-transform', openTeam === g.id && 'rotate-180')} />}
+              </button>
+            )
+          })}
+          {groupMsg && <span className="text-xs text-green-400">{groupMsg}</span>}
+        </div>
+      )}
+      {openTeam && groups.some(g => g.id === openTeam) && (
+        <div className="flex flex-wrap items-center gap-2 pl-6 -mt-2">
+          <CornerDownRight className="h-3.5 w-3.5 text-zinc-600" />
+          {[groups.find(g => g.id === openTeam)!, ...groups.filter(g => g.parentId === openTeam)].map((g, i) => (
             <button
               key={g.id}
               onClick={() => assignGroup(g)}
               disabled={busy === `g-${g.id}`}
               className="rounded-full border border-zinc-700 px-3 py-1 text-xs text-zinc-300 hover:border-blue-500 hover:text-white disabled:opacity-50"
             >
-              {groupLabel(g, groups)} ({g.athleteIds.length})
+              {i === 0 ? 'Whole team' : g.name} ({g.athleteIds.length})
             </button>
           ))}
-          {groupMsg && <span className="text-xs text-green-400">{groupMsg}</span>}
         </div>
       )}
 
