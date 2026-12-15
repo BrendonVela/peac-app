@@ -15,7 +15,7 @@ import { cn } from '@/lib/utils'
 import {
   createCoachInvite, deleteCoachInvite, setAdmin, moveAthlete,
   setCoachSignupCode, generateCoachSignupCode, adminSetPassword,
-  deleteAthlete, deleteCoach, resetAthleteData, setHeadCoach,
+  deleteAthlete, deleteCoach, resetAthleteData, setStaffTeams,
 } from '@/app/actions/admin'
 import { startViewAs } from '@/app/actions/viewAs'
 import { adminSetJoinCode } from '@/app/actions/invites'
@@ -59,16 +59,18 @@ type Dialog =
   | { type: 'password'; p: Person }
   | null
 
-export function AdminPanel({ people, invites, myCoachId, coachCode, joinCodes, headOf = {}, access = {} }: {
+export function AdminPanel({ people, invites, myCoachId, coachCode, joinCodes, headOf = {}, teamsOf = {}, access = {} }: {
   people: Person[]; invites: CoachInvite[]; myCoachId: string | null; coachCode: string | null; joinCodes: Record<string, string | null>
-  headOf?: Record<string, string | null>; access?: Record<string, { teams: number; athletes: number; programs: number }>
+  headOf?: Record<string, string | null>; teamsOf?: Record<string, string[]>; access?: Record<string, { teams: number; athletes: number; programs: number }>
 }) {
   const router = useRouter()
   const allCoaches = people.filter(p => p.kind === 'coach').sort((a, b) => a.name.localeCompare(b.name))
   const coaches = allCoaches.filter(c => !headOf[c.id])
   const assistants = allCoaches.filter(c => !!headOf[c.id])
   const nameOf = (id: string | null | undefined) => allCoaches.find(c => c.id === id)?.name ?? 'Unknown coach'
-  const assistantCount = (id: string) => assistants.filter(a => headOf[a.id] === id).length
+  const teamList = (id: string) => teamsOf[id]?.length ? teamsOf[id] : headOf[id] ? [headOf[id]!] : []
+  const assistantCount = (id: string) => assistants.filter(a => teamList(a.id).includes(id)).length
+  const [openTeams, setOpenTeams] = useState<string | null>(null)
   const athletes = people.filter(p => p.kind === 'athlete').sort((a, b) => a.name.localeCompare(b.name))
 
   const [search, setSearch] = useState('')
@@ -394,7 +396,7 @@ export function AdminPanel({ people, invites, myCoachId, coachCode, joinCodes, h
                     {!isMe && assistantCount(c.id) === 0 && (
                       <select
                         value=""
-                        onChange={e => e.target.value && run(`head-${c.id}`, () => setHeadCoach(c.id, e.target.value), `${c.name} is now an assistant`)}
+                        onChange={e => e.target.value && run(`head-${c.id}`, () => setStaffTeams(c.id, [e.target.value]), `${c.name} is now an assistant`)}
                         disabled={busy === `head-${c.id}`}
                         className={`${selectCls} h-10 text-sm`}
                         title="Make this coach an assistant"
@@ -441,7 +443,9 @@ export function AdminPanel({ people, invites, myCoachId, coachCode, joinCodes, h
                       </p>
                       <p className="text-xs text-zinc-400 break-all">{s.email ?? 'No login'}</p>
                       <p className="text-xs text-zinc-500">
-                        Coach: <span className="text-zinc-300">{nameOf(headOf[s.id])}</span> · Last sign-in {fmt(s.last_sign_in_at)}
+                        {teamList(s.id).length > 1 ? 'Coaches' : 'Coach'}: <span className="text-zinc-300">{teamList(s.id).map(nameOf).join(', ')}</span>
+                        {teamList(s.id).length > 1 && <span> (working in {nameOf(headOf[s.id])} now)</span>}
+                        {' '}· Last sign-in {fmt(s.last_sign_in_at)}
                       </p>
                       <p className="text-xs text-zinc-500">
                         Can see: {parts.length ? <span className="text-zinc-300">{parts.join(' · ')}</span> : <span className="text-amber-400">nothing yet (head coach gives access in Coach → Staff)</span>}
@@ -449,17 +453,46 @@ export function AdminPanel({ people, invites, myCoachId, coachCode, joinCodes, h
                     </div>
                     <div className="flex flex-wrap items-center gap-2">
                       {s.id !== myCoachId && <ViewAsButton kind="coach" id={s.id} />}
-                      <select
-                        value={headOf[s.id] ?? ''}
-                        onChange={e => run(`head-${s.id}`, () => setHeadCoach(s.id, e.target.value || null), e.target.value ? 'Assistant moved' : `${s.name} is now a head coach`)}
-                        disabled={busy === `head-${s.id}`}
-                        className={`${selectCls} h-10 min-w-0 flex-1 basis-40 text-sm sm:flex-none sm:basis-auto`}
-                        title="Head coach"
-                        aria-label={`Head coach for ${s.name}`}
-                      >
-                        {coaches.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
-                        <option value="">Make head coach (not an assistant)</option>
-                      </select>
+                      <div className="relative">
+                        <button
+                          onClick={() => setOpenTeams(openTeams === s.id ? null : s.id)}
+                          disabled={busy === `head-${s.id}`}
+                          className={`${selectCls} h-10 min-w-[12rem] flex items-center justify-between gap-2 text-sm`}
+                          aria-label={`Coaches for ${s.name}`}
+                        >
+                          <span className="truncate">{teamList(s.id).length === 1 ? nameOf(teamList(s.id)[0]) : `${teamList(s.id).length} coaches`}</span>
+                          <ChevronRight className={cn('w-3.5 h-3.5 transition-transform', openTeams === s.id ? '-rotate-90' : 'rotate-90')} />
+                        </button>
+                        {openTeams === s.id && (
+                          <>
+                            <div className="fixed inset-0 z-10" onClick={() => setOpenTeams(null)} />
+                            <div className="absolute left-0 top-11 z-20 w-64 rounded-lg border border-zinc-700 bg-zinc-900 p-1.5 shadow-xl">
+                              <p className="px-2 py-1 text-[11px] uppercase tracking-wider text-zinc-500">Assistant to</p>
+                              {coaches.map(c => {
+                                const list = teamList(s.id)
+                                const on = list.includes(c.id)
+                                const last = on && list.length === 1
+                                return (
+                                  <label key={c.id} className={cn('flex items-center gap-2 rounded-md px-2 py-1.5 text-sm', last ? 'text-zinc-400' : 'text-zinc-200 hover:bg-zinc-800 cursor-pointer')}>
+                                    <input
+                                      type="checkbox"
+                                      checked={on}
+                                      disabled={last || busy === `head-${s.id}`}
+                                      onChange={() => run(`head-${s.id}`, () => setStaffTeams(s.id, on ? list.filter(x => x !== c.id) : [...list, c.id]), on ? `Removed from ${c.name}` : `Added to ${c.name}`)}
+                                      className="accent-blue-600"
+                                    />
+                                    {c.name}
+                                  </label>
+                                )
+                              })}
+                              <button
+                                onClick={() => { setOpenTeams(null); run(`head-${s.id}`, () => setStaffTeams(s.id, []), `${s.name} is now a head coach`) }}
+                                className="mt-1 w-full rounded-md border-t border-zinc-800 px-2 py-2 text-left text-xs text-zinc-400 hover:text-white"
+                              >Make head coach (not an assistant)</button>
+                            </div>
+                          </>
+                        )}
+                      </div>
                       {s.user_id && (
                         <button onClick={() => { setNewPw(''); setShowPw(false); openDialog({ type: 'password', p: s }) }} className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-zinc-800 text-zinc-400 hover:text-white" title="Set password">
                           <Lock className="w-4 h-4" />

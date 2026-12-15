@@ -29,6 +29,11 @@ export default async function AdminPage() {
   const joinCodes: Record<string, string | null> = {}
   const headOf: Record<string, string | null> = {}
   ;(codeRows ?? []).forEach((r: { id: string; join_code: string | null; head_coach_id: string | null }) => { joinCodes[r.id] = r.join_code; headOf[r.id] = r.head_coach_id })
+  const { data: teamRows } = await db.from('coach_teams').select('staff_coach_id, head_coach_id').order('created_at')
+  const teamsOf: Record<string, string[]> = {}
+  ;(teamRows ?? []).forEach((r: { staff_coach_id: string; head_coach_id: string }) => { (teamsOf[r.staff_coach_id] ??= []).push(r.head_coach_id) })
+  // Before multi_team_staff.sql is run, fall back to the one head coach
+  Object.entries(headOf).forEach(([id, h]) => { if (h && !(teamsOf[id] ?? []).includes(h)) (teamsOf[id] ??= []).unshift(h) })
   const access: Record<string, { teams: number; athletes: number; programs: number }> = {}
   ;(accessRows ?? []).forEach((r: { staff_coach_id: string; athlete_id: string | null; group_id: string | null; program_id: string | null }) => {
     const a = (access[r.staff_coach_id] ??= { teams: 0, athletes: 0, programs: 0 })
@@ -56,6 +61,7 @@ export default async function AdminPage() {
           coachCode={codeRow?.value ?? null}
           joinCodes={joinCodes}
           headOf={headOf}
+          teamsOf={teamsOf}
           access={access}
         />
       )}

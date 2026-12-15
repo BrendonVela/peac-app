@@ -76,3 +76,12 @@ export async function setStaffAccess(staffCoachId: string, kind: AccessKind, tar
   revalidatePath('/coach/staff')
   return { ok: true }
 }
+
+/** Assistant coach: switch which head coach's team you are working in */
+export async function switchTeam(headCoachId: string) {
+  const supabase = createClient()
+  const { error } = await supabase.rpc('switch_team', { p_head: headCoachId })
+  if (error) return { error: error.message }
+  revalidatePath('/', 'layout')
+  return { ok: true }
+}

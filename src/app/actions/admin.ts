@@ -118,6 +118,16 @@ export async function setHeadCoach(coachId: string, headId: string | null) {
   return fail(error) ?? { ok: true }
 }
 
+/** Admin: every head coach this assistant works for (empty = make them a head coach) */
+export async function setStaffTeams(coachId: string, headIds: string[]) {
+  const supabase = createClient()
+  const { error } = await supabase.rpc('admin_set_staff_teams', { p_staff: coachId, p_heads: headIds })
+  if (error && /admin_set_staff_teams|function/i.test(error.message) && headIds.length <= 1) return setHeadCoach(coachId, headIds[0] ?? null)
+  refresh()
+  revalidatePath('/coach/staff')
+  return fail(error) ?? { ok: true }
+}
+
 export async function moveAthlete(athleteId: string, coachId: string | null) {
   const supabase = createClient()
   const { error } = await supabase.rpc('admin_move_athlete', { athlete_id: athleteId, coach_id: coachId })

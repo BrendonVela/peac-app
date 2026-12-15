@@ -28,7 +28,12 @@ export default async function StaffPage() {
   }
 
   const [{ data: staff }, { data: invites }, { data: athletes }, { data: groups }, { data: programs }] = await Promise.all([
-    supabase.from('coaches').select('id, name, created_at').eq('head_coach_id', headId ?? ''),
+    (async () => {
+      const { data: links } = await supabase.from('coach_teams').select('staff_coach_id').eq('head_coach_id', headId ?? '')
+      const ids = (links ?? []).map((l: { staff_coach_id: string }) => l.staff_coach_id)
+      const q = supabase.from('coaches').select('id, name, created_at')
+      return ids.length ? q.or(`head_coach_id.eq.${headId},id.in.(${ids.join(',')})`) : q.eq('head_coach_id', headId ?? '')
+    })(),
     viewAs
       ? Promise.resolve({ data: [] })
       : supabase.from('coach_invites').select('code, note, expires_at, used_at').eq('head_coach_id', headId ?? '').order('created_at', { ascending: false }),
