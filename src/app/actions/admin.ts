@@ -99,6 +99,25 @@ export async function setAdmin(coachId: string, value: boolean) {
   return fail(error) ?? { ok: true }
 }
 
+/** Admin: make a coach an assistant under a head coach (or a head coach again with null) */
+export async function setHeadCoach(coachId: string, headId: string | null) {
+  const supabase = createClient()
+  const { data: isAdmin } = await supabase.rpc('is_admin')
+  if (isAdmin !== true) return { error: 'Admins only' }
+  if (headId === coachId) return { error: "A coach can't be their own assistant." }
+  const db = createAdminClient() ?? supabase
+  if (headId) {
+    const { data: head } = await db.from('coaches').select('head_coach_id').eq('id', headId).maybeSingle()
+    if (head?.head_coach_id) return { error: 'Pick a head coach, not another assistant.' }
+    const { count } = await db.from('coaches').select('id', { count: 'exact', head: true }).eq('head_coach_id', coachId)
+    if (count) return { error: 'This coach has their own assistants. Move those first.' }
+  }
+  const { error } = await db.from('coaches').update({ head_coach_id: headId }).eq('id', coachId)
+  refresh()
+  revalidatePath('/coach/staff')
+  return fail(error) ?? { ok: true }
+}
+
 export async function moveAthlete(athleteId: string, coachId: string | null) {
   const supabase = createClient()
   const { error } = await supabase.rpc('admin_move_athlete', { athlete_id: athleteId, coach_id: coachId })

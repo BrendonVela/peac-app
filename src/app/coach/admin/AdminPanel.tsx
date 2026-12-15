@@ -15,7 +15,7 @@ import { cn } from '@/lib/utils'
 import {
   createCoachInvite, deleteCoachInvite, setAdmin, moveAthlete,
   setCoachSignupCode, generateCoachSignupCode, adminSetPassword,
-  deleteAthlete, deleteCoach, resetAthleteData,
+  deleteAthlete, deleteCoach, resetAthleteData, setHeadCoach,
 } from '@/app/actions/admin'
 import { startViewAs } from '@/app/actions/viewAs'
 import { adminSetJoinCode } from '@/app/actions/invites'
@@ -59,9 +59,16 @@ type Dialog =
   | { type: 'password'; p: Person }
   | null
 
-export function AdminPanel({ people, invites, myCoachId, coachCode, joinCodes }: { people: Person[]; invites: CoachInvite[]; myCoachId: string | null; coachCode: string | null; joinCodes: Record<string, string | null> }) {
+export function AdminPanel({ people, invites, myCoachId, coachCode, joinCodes, headOf = {}, access = {} }: {
+  people: Person[]; invites: CoachInvite[]; myCoachId: string | null; coachCode: string | null; joinCodes: Record<string, string | null>
+  headOf?: Record<string, string | null>; access?: Record<string, { teams: number; athletes: number; programs: number }>
+}) {
   const router = useRouter()
-  const coaches = people.filter(p => p.kind === 'coach').sort((a, b) => a.name.localeCompare(b.name))
+  const allCoaches = people.filter(p => p.kind === 'coach').sort((a, b) => a.name.localeCompare(b.name))
+  const coaches = allCoaches.filter(c => !headOf[c.id])
+  const assistants = allCoaches.filter(c => !!headOf[c.id])
+  const nameOf = (id: string | null | undefined) => allCoaches.find(c => c.id === id)?.name ?? 'Unknown coach'
+  const assistantCount = (id: string) => assistants.filter(a => headOf[a.id] === id).length
   const athletes = people.filter(p => p.kind === 'athlete').sort((a, b) => a.name.localeCompare(b.name))
 
   const [search, setSearch] = useState('')
@@ -168,9 +175,10 @@ export function AdminPanel({ people, invites, myCoachId, coachCode, joinCodes }:
       )}
 
       {/* Stats */}
-      <div className="grid grid-cols-3 gap-3">
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
         {[
           ['Coaches', coaches.length],
+          ['Assistant coaches', assistants.length],
           ['Athletes', athletes.length],
           ['Unassigned athletes', athletes.filter(a => !a.coach_id).length],
         ].map(([label, value]) => (
@@ -322,7 +330,9 @@ export function AdminPanel({ people, invites, myCoachId, coachCode, joinCodes }:
                     </p>
                     <p className="text-xs text-zinc-400 break-all">{c.email ?? 'No login'}</p>
                     <p className="text-xs text-zinc-500">
-                      {c.athlete_count} athlete{c.athlete_count === 1 ? '' : 's'} · Last sign-in {fmt(c.last_sign_in_at)}
+                      {c.athlete_count} athlete{c.athlete_count === 1 ? '' : 's'}
+                      {assistantCount(c.id) > 0 && ` · ${assistantCount(c.id)} assistant${assistantCount(c.id) === 1 ? '' : 's'}`}
+                      {' '}· Last sign-in {fmt(c.last_sign_in_at)}
                     </p>
                     <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs">
                       <span className="text-zinc-500">Athlete code:</span>
@@ -381,6 +391,18 @@ export function AdminPanel({ people, invites, myCoachId, coachCode, joinCodes }:
                         <KeyRound className="w-4 h-4" />
                       </button>
                     )}
+                    {!isMe && assistantCount(c.id) === 0 && (
+                      <select
+                        value=""
+                        onChange={e => e.target.value && run(`head-${c.id}`, () => setHeadCoach(c.id, e.target.value), `${c.name} is now an assistant`)}
+                        disabled={busy === `head-${c.id}`}
+                        className={`${selectCls} h-10 text-sm`}
+                        title="Make this coach an assistant"
+                      >
+                        <option value="">Make assistant of…</option>
+                        {coaches.filter(h => h.id !== c.id).map(h => <option key={h.id} value={h.id}>{h.name}</option>)}
+                      </select>
+                    )}
                     {!isMe && (
                       <button onClick={() => openDialog({ type: 'deleteCoach', p: c })} className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-zinc-800 text-zinc-400 hover:text-red-400" title="Delete coach">
                         <Trash2 className="w-4 h-4" />
@@ -391,6 +413,74 @@ export function AdminPanel({ people, invites, myCoachId, coachCode, joinCodes }:
               )
             })}
           </div>
+        </CardContent>
+      </Card>
+
+      {/* Assistant coaches */}
+      <Card>
+        <CardHeader><CardTitle>Assistant coaches</CardTitle></CardHeader>
+        <CardContent className="px-0 py-0">
+          {assistants.length === 0 ? (
+            <p className="px-5 py-8 text-center text-sm text-zinc-500">No assistant coaches yet. Use &quot;Make assistant of…&quot; on a coach above, or send an assistant invite from Coach → Staff.</p>
+          ) : (
+            <div className="divide-y divide-zinc-800">
+              {assistants.map(s => {
+                const acc = access[s.id]
+                const parts = acc ? [
+                  acc.teams && `${acc.teams} team${acc.teams === 1 ? '' : 's'}`,
+                  acc.athletes && `${acc.athletes} athlete${acc.athletes === 1 ? '' : 's'}`,
+                  acc.programs && `${acc.programs} program${acc.programs === 1 ? '' : 's'}`,
+                ].filter(Boolean) : []
+                return (
+                  <div key={s.id} className="space-y-3 px-5 py-4">
+                    <div className="min-w-0">
+                      <p className="text-sm font-medium text-white flex flex-wrap items-center gap-2">
+                        {s.name}
+                        <Badge variant="blue">Assistant</Badge>
+                        {s.is_admin && <Badge variant="purple"><ShieldCheck className="w-3 h-3 mr-1" />Admin</Badge>}
+                      </p>
+                      <p className="text-xs text-zinc-400 break-all">{s.email ?? 'No login'}</p>
+                      <p className="text-xs text-zinc-500">
+                        Coach: <span className="text-zinc-300">{nameOf(headOf[s.id])}</span> · Last sign-in {fmt(s.last_sign_in_at)}
+                      </p>
+                      <p className="text-xs text-zinc-500">
+                        Can see: {parts.length ? <span className="text-zinc-300">{parts.join(' · ')}</span> : <span className="text-amber-400">nothing yet (head coach gives access in Coach → Staff)</span>}
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      {s.id !== myCoachId && <ViewAsButton kind="coach" id={s.id} />}
+                      <select
+                        value={headOf[s.id] ?? ''}
+                        onChange={e => run(`head-${s.id}`, () => setHeadCoach(s.id, e.target.value || null), e.target.value ? 'Assistant moved' : `${s.name} is now a head coach`)}
+                        disabled={busy === `head-${s.id}`}
+                        className={`${selectCls} h-10 min-w-0 flex-1 basis-40 text-sm sm:flex-none sm:basis-auto`}
+                        title="Head coach"
+                        aria-label={`Head coach for ${s.name}`}
+                      >
+                        {coaches.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+                        <option value="">Make head coach (not an assistant)</option>
+                      </select>
+                      {s.user_id && (
+                        <button onClick={() => { setNewPw(''); setShowPw(false); openDialog({ type: 'password', p: s }) }} className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-zinc-800 text-zinc-400 hover:text-white" title="Set password">
+                          <Lock className="w-4 h-4" />
+                        </button>
+                      )}
+                      {s.email && (
+                        <button onClick={() => sendReset(s)} className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-zinc-800 text-zinc-400 hover:text-white" title="Send password reset">
+                          <KeyRound className="w-4 h-4" />
+                        </button>
+                      )}
+                      {s.id !== myCoachId && (
+                        <button onClick={() => openDialog({ type: 'deleteCoach', p: s })} className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-zinc-800 text-zinc-400 hover:text-red-400" title="Delete assistant">
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                )
+              })}
+            </div>
+          )}
         </CardContent>
       </Card>
 
@@ -438,7 +528,7 @@ export function AdminPanel({ people, invites, myCoachId, coachCode, joinCodes }:
                       aria-label={`Coach for ${a.name}`}
                     >
                       <option value="">No coach</option>
-                      {coaches.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+                      {allCoaches.map(c => <option key={c.id} value={c.id}>{c.name}{headOf[c.id] ? ' (assistant)' : ''}</option>)}
                     </select>
                     <button onClick={() => openDialog({ type: 'reset', p: a })} className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-zinc-800 text-zinc-400 hover:text-amber-400" title="Reset training data">
                       <RotateCcw className="w-4 h-4" />
@@ -500,7 +590,7 @@ export function AdminPanel({ people, invites, myCoachId, coachCode, joinCodes }:
             <div className="space-y-1.5">
               <label className="block text-xs font-medium text-zinc-400 uppercase tracking-wide">Their athletes and programs go to</label>
               <select value={transferTo} onChange={e => setTransferTo(e.target.value)} className={`${selectCls} w-full py-2.5 text-sm`}>
-                {coaches.filter(c => c.id !== dialog.p.id).map(c => (
+                {allCoaches.filter(c => c.id !== dialog.p.id).map(c => (
                   <option key={c.id} value={c.id}>{c.name}{c.id === myCoachId ? ' (you)' : ''}</option>
                 ))}
                 <option value="">Nobody — delete their programs, athletes become unassigned</option>

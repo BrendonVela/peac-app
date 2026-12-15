@@ -21,11 +21,21 @@ export default async function AdminPage() {
   const voiceOn = await voiceAllowed(supabase)
 
   const adminDb = createAdminClient()
-  const { data: codeRows } = adminDb
-    ? await adminDb.from('coaches').select('id, join_code')
-    : { data: [] as { id: string; join_code: string | null }[] }
+  const db = adminDb ?? supabase
+  const [{ data: codeRows }, { data: accessRows }] = await Promise.all([
+    db.from('coaches').select('id, join_code, head_coach_id'),
+    db.from('staff_access').select('staff_coach_id, athlete_id, group_id, program_id'),
+  ])
   const joinCodes: Record<string, string | null> = {}
-  ;(codeRows ?? []).forEach((r: { id: string; join_code: string | null }) => { joinCodes[r.id] = r.join_code })
+  const headOf: Record<string, string | null> = {}
+  ;(codeRows ?? []).forEach((r: { id: string; join_code: string | null; head_coach_id: string | null }) => { joinCodes[r.id] = r.join_code; headOf[r.id] = r.head_coach_id })
+  const access: Record<string, { teams: number; athletes: number; programs: number }> = {}
+  ;(accessRows ?? []).forEach((r: { staff_coach_id: string; athlete_id: string | null; group_id: string | null; program_id: string | null }) => {
+    const a = (access[r.staff_coach_id] ??= { teams: 0, athletes: 0, programs: 0 })
+    if (r.group_id) a.teams++
+    else if (r.athlete_id) a.athletes++
+    else if (r.program_id) a.programs++
+  })
 
   const me = ((people ?? []) as Person[]).find(p => p.kind === 'coach' && p.user_id === user.id)
 
@@ -45,6 +55,8 @@ export default async function AdminPage() {
           myCoachId={me?.id ?? null}
           coachCode={codeRow?.value ?? null}
           joinCodes={joinCodes}
+          headOf={headOf}
+          access={access}
         />
       )}
     </div>
