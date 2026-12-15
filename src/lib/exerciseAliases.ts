@@ -791,7 +791,16 @@ export function proneYtwFor(name: string): [string, string | null] | null {
   return ['Prone Y-T-W', inside ? inside[0].toUpperCase() + inside.slice(1) : null]
 }
 
+/** "Half-Kneeling Cable Chop (high -> low)", "Cable Chop (Half-Kneeling)" -> "Cable Chop" + the extra wording as a cue */
+export function cableChopFor(name: string): [string, string | null] | null {
+  const n = name.replace(/[\u2010-\u2015\u2212]/g, '-').replace(/\s+/g, ' ').trim()
+  const m = n.match(/^(half-kneeling |tall-kneeling |kneeling |standing |split-stance )?cable (?:wood ?)?chops?(?:\s*\((.*)\)|\s+-\s+(.*))?$/i)
+  if (!m) return null
+  const cue = [m[1]?.trim(), (m[2] ?? m[3])?.trim()].filter(Boolean).join(', ').toLowerCase()
+  return ['Cable Chop', cue ? cue[0].toUpperCase() + cue.slice(1) : null]
+}
+
 /** The library name for a duplicate name, with any detail to add to the note */
 export function aliasFor(name: string): [string, string | null] | null {
-  return copenhagenFor(name) ?? proneYtwFor(name) ?? ALIASES[name.replace(/\s+/g, ' ').trim().toLowerCase()] ?? null
+  return copenhagenFor(name) ?? proneYtwFor(name) ?? cableChopFor(name) ?? ALIASES[name.replace(/\s+/g, ' ').trim().toLowerCase()] ?? null
 }
