@@ -11,7 +11,7 @@ import { isAnswerable, sectionNumber, type FormRow } from '@/lib/forms'
 import { QuestionInput, SectionHeading, sameAsBoxes } from '@/components/form/QuestionInput'
 import { cn } from '@/lib/utils'
 
-export function FillForm({ form, initial }: { form: FormRow; initial: Record<string, unknown> }) {
+export function FillForm({ form, initial, athleteId, backHref = '/athlete/forms' }: { form: FormRow; initial: Record<string, unknown>; athleteId?: string; backHref?: string }) {
   const router = useRouter()
   const [answers, setAnswers] = useState<Record<string, unknown>>(initial)
   const [busy, setBusy] = useState(false)
@@ -91,11 +91,11 @@ export function FillForm({ form, initial }: { form: FormRow; initial: Record<str
   async function submit() {
     runId.current++
     setBusy(true); setError('')
-    const res = await submitFormResponse(form.id, answers)
+    const res = await submitFormResponse(form.id, answers, athleteId)
     setBusy(false)
     if (res && 'error' in res && res.error) { setError(res.error); speak(`I couldn't submit: ${res.error}`); return }
     speak('Submitted. Thanks.')
-    router.push('/athlete/forms')
+    router.push(backHref)
     router.refresh()
   }
 

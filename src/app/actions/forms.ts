@@ -105,11 +105,13 @@ export async function setFormActive(id: string, active: boolean) {
 }
 
 /** Athlete submits (or updates) their answers for this period */
-export async function submitFormResponse(formId: string, answers: Record<string, unknown>) {
+export async function submitFormResponse(formId: string, answers: Record<string, unknown>, forAthleteId?: string) {
   const supabase = createClient()
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) return { error: 'Not signed in' }
-  const { data: athlete } = await supabase.from('athletes').select('id').match(await athleteMatch(supabase, user.id)).maybeSingle()
+  const { data: athlete } = forAthleteId
+    ? await supabase.from('athletes').select('id').eq('id', forAthleteId).maybeSingle()
+    : await supabase.from('athletes').select('id').match(await athleteMatch(supabase, user.id)).maybeSingle()
   const forms = athlete ? await myForms(supabase, athlete.id) : null
   const form = (forms ?? []).find(f => f.id === formId)
   if (!athlete || !form) return { error: 'This form is no longer available.' }
@@ -125,5 +127,6 @@ export async function submitFormResponse(formId: string, answers: Record<string,
   revalidatePath('/athlete/forms')
   revalidatePath('/athlete/dashboard')
   revalidatePath(`/coach/forms/${formId}`)
+  if (athlete) revalidatePath(`/coach/athletes/${athlete.id}`)
   return { ok: true }
 }

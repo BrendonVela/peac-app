@@ -18,6 +18,8 @@ import type { SessionRow } from '@/lib/load'
 import { getLiftHistory } from '@/lib/liftHistory'
 import { ScheduleCalendar } from '@/components/ScheduleCalendar'
 import { getAthleteSchedule, formatMonthDay } from '@/lib/schedule'
+import { myForms } from '@/lib/dueForms'
+import { currentPeriod, FREQ_LABEL } from '@/lib/forms'
 
 export default async function AthleteDetailPage({
   params,
@@ -39,6 +41,12 @@ export default async function AthleteDetailPage({
   if (!athlete) notFound()
 
   const testDefs = await loadTestDefs(supabase, athlete.coach_id)
+
+  // Forms this athlete gets, and what they've sent in
+  const athleteForms = (await myForms(supabase, params.id)) ?? []
+  const { data: formResp } = athleteForms.length
+    ? await supabase.from('form_responses').select('form_id, period, submitted_at').eq('athlete_id', params.id).in('form_id', athleteForms.map(f => f.id)).order('submitted_at', { ascending: false })
+    : { data: [] as { form_id: string; period: string; submitted_at: string }[] }
 
   const [{ data: checkIns }, { data: tests }, schedule, { data: maxRows }, lifts, { data: isAdmin }, { data: sessionRows }] = await Promise.all([
     supabase
@@ -244,6 +252,41 @@ export default async function AthleteDetailPage({
             <div className="px-5 py-8 text-center text-sm text-zinc-500">
               No performance tests recorded yet.
             </div>
+          )}
+        </CardContent>
+      </Card>
+
+      {/* Forms */}
+      <Card>
+        <CardHeader>
+          <CardTitle>Forms</CardTitle>
+        </CardHeader>
+        <CardContent className="px-0 py-0">
+          {athleteForms.length ? (
+            <div className="divide-y divide-zinc-800">
+              {athleteForms.map(f => {
+                const mine = (formResp ?? []).filter(r => r.form_id === f.id)
+                const thisPeriod = mine.find(r => r.period === currentPeriod(f.frequency))
+                const last = mine[0]
+                return (
+                  <div key={f.id} className="flex flex-wrap items-center gap-3 px-5 py-3.5">
+                    <div className="flex-1 min-w-0">
+                      <p className="text-sm text-white font-medium truncate">{f.title}</p>
+                      <p className="text-xs text-zinc-500">
+                        {FREQ_LABEL[f.frequency]} · {thisPeriod ? <span className="text-green-400">Done</span> : <span className="text-amber-400">Not filled in</span>}
+                        {last ? ` · last sent ${formatDate(last.submitted_at)}` : ''}
+                      </p>
+                    </div>
+                    {last && <Link href={`/coach/forms/${f.id}`} className="text-xs text-zinc-400 hover:text-white">See answers</Link>}
+                    <Link href={`/coach/athletes/${params.id}/forms/${f.id}`} className="rounded-md bg-blue-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-blue-500">
+                      {thisPeriod ? 'Open / edit' : 'Fill in for athlete'}
+                    </Link>
+                  </div>
+                )
+              })}
+            </div>
+          ) : (
+            <div className="px-5 py-8 text-center text-sm text-zinc-500">No forms for this athlete. In Coach → Forms, check &quot;My athletes, inside the app&quot; and Turned on.</div>
           )}
         </CardContent>
       </Card>
