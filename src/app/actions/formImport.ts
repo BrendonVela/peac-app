@@ -31,7 +31,7 @@ function htmlToText(html: string): string {
 function finish(d: FormDraft, name: string): Result {
   const fallback = name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim() || 'Imported form'
   const questions = d.questions
-    .filter(q => q.label && TYPES.includes(q.type))
+    .filter(q => q.label && (TYPES.includes(q.type) || ((q.type === 'fields' || q.type === 'repeat') && !!q.fields?.length)))
     // PEAC already knows athletes' names and emails, and the public link asks for them
     .filter(q => !/^(your |full |first |athlete'?s? )?(name|e-?mail( address)?)$/i.test(q.label.trim()))
     .map(q => ({ ...q, label: q.label.slice(0, 300), options: q.options?.filter(Boolean).slice(0, 40) }))
