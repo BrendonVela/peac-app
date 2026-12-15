@@ -3,7 +3,19 @@
 import { todayISO, startOfWeek } from './schedule'
 
 // 'section' is a heading (no answer); 'date' is a date picker
-export type QuestionType = 'scale' | 'yesno' | 'text' | 'number' | 'choice' | 'multi' | 'date' | 'section'
+// 'fields' = several boxes on one line (Height ft + in, Weight + Reps)
+// 'repeat' = a list the athlete adds rows to (injuries, goal targets), optionally behind a Yes/No
+export type QuestionType = 'scale' | 'yesno' | 'text' | 'number' | 'choice' | 'multi' | 'date' | 'section' | 'fields' | 'repeat'
+
+/** One box inside a 'fields' or 'repeat' question */
+export interface SubField {
+  key: string
+  label: string
+  type: 'text' | 'number' | 'date' | 'yesno' | 'choice'
+  unit?: string
+  options?: string[]
+  required?: boolean
+}
 
 export interface Question {
   id: string
@@ -17,7 +29,24 @@ export interface Question {
   unit?: string
   /** Choice / multi: picking "Other" opens a box to type in */
   other?: boolean
+  /** 'fields' and 'repeat': the boxes */
+  fields?: SubField[]
+  /** 'repeat': button text, e.g. "Add injury" */
+  addLabel?: string
+  /** 'repeat': a Yes/No asked first; rows only show after Yes */
+  gate?: string
+  /** 'section': a smaller heading inside a section (not numbered) */
+  sub?: boolean
 }
+
+/** Section number for a heading (sub-headings aren't numbered) */
+export function sectionNumber(qs: Pick<Question, 'type' | 'sub'>[], i: number): number | undefined {
+  if (qs[i]?.type !== 'section' || qs[i]?.sub) return undefined
+  return qs.slice(0, i + 1).filter(q => q.type === 'section' && !q.sub).length
+}
+
+/** Answer shapes: fields -> { key: value }, repeat -> { has?: boolean, rows: { key: value }[] } */
+export type RepeatAnswer = { has?: boolean; rows: Record<string, unknown>[] }
 
 export interface FormRow {
   id: string
@@ -50,6 +79,8 @@ export const TYPE_LABEL: Record<QuestionType, string> = {
   multi: 'Pick all that apply',
   date: 'Date',
   section: 'Section heading',
+  fields: 'Boxes on one line',
+  repeat: 'List (add rows)',
 }
 
 /** Questions that take an answer (section headings don't) */
@@ -59,6 +90,26 @@ export const isAnswerable = (q: Pick<Question, 'type'>) => q.type !== 'section'
 export function isBlank(v: unknown): boolean {
   return v === undefined || v === null || v === '' || (Array.isArray(v) && v.length === 0) || (typeof v === 'string' && /^Other:\s*$/.test(v))
 }
+
+/** Is this question answered well enough to submit? (handles the boxes-on-a-line and list types) */
+export function isMissing(q: Question, v: unknown): boolean {
+  if (q.type === 'section') return false
+  if (q.type === 'fields') {
+    const o = (v && typeof v === 'object' ? v : {}) as Record<string, unknown>
+    const req = (q.fields ?? []).filter(f => f.required)
+    if (req.length) return req.some(f => isBlank(o[f.key]))
+    return !!q.required && (q.fields ?? []).every(f => isBlank(o[f.key]))
+  }
+  if (q.type === 'repeat') {
+    const a = (v && typeof v === 'object' ? v : {}) as RepeatAnswer
+    if (q.gate) return !!q.required && a.has === undefined
+    return !!q.required && !(a.rows ?? []).some(r => Object.values(r).some(x => !isBlank(x)))
+  }
+  return !!q.required && isBlank(v)
+}
+
+const fmtSub = (f: SubField, x: unknown) =>
+  f.type === 'yesno' ? (x === true ? 'Yes' : x === false ? 'No' : '') : isBlank(x) ? '' : `${x}${f.unit ? ` ${f.unit}` : ''}`
 
 export const hasOptions = (t: QuestionType) => t === 'choice' || t === 'multi'
 
@@ -70,6 +121,17 @@ export function currentPeriod(freq: FormRow['frequency']): string {
 }
 
 export function formatAnswer(q: Question, v: unknown): string {
+  if (q.type === 'fields') {
+    const o = (v && typeof v === 'object' ? v : {}) as Record<string, unknown>
+    const parts = (q.fields ?? []).map(f => [f.label, fmtSub(f, o[f.key])]).filter(([, t]) => t).map(([l, t]) => `${l}: ${t}`)
+    return parts.length ? parts.join(' · ') : '—'
+  }
+  if (q.type === 'repeat') {
+    const a = (v && typeof v === 'object' ? v : {}) as RepeatAnswer
+    if (q.gate && a.has === false) return 'No'
+    const rows = (a.rows ?? []).map(r => (q.fields ?? []).map(f => fmtSub(f, r[f.key]) ? ((q.fields ?? []).length > 1 ? `${f.label}: ${fmtSub(f, r[f.key])}` : fmtSub(f, r[f.key])) : '').filter(Boolean).join(', ')).filter(Boolean)
+    return rows.length ? rows.map((r, i) => `${rows.length > 1 ? `${i + 1}) ` : ''}${r}`).join('; ') : q.gate && a.has ? 'Yes' : '—'
+  }
   if (v === null || v === undefined || v === '') return '—'
   if (q.type === 'yesno') return v ? 'Yes' : 'No'
   if (Array.isArray(v)) return v.length ? v.join(', ') : '—'

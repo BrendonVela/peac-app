@@ -3,7 +3,21 @@
 import { createClient } from '@/lib/supabase/server'
 import { revalidatePath } from 'next/cache'
 import { getActingCoachId } from './viewAs'
-import { currentPeriod, hasOptions, isAnswerable, isBlank, type Question, type FormRow } from '@/lib/forms'
+import { currentPeriod, hasOptions, isAnswerable, isMissing, type Question, type FormRow, type SubField } from '@/lib/forms'
+
+function cleanFields(fields: SubField[] | undefined): SubField[] {
+  return (fields ?? [])
+    .map((f, i) => ({
+      key: f.key || `f${i + 1}`,
+      label: String(f.label ?? '').trim().slice(0, 120),
+      type: (['text', 'number', 'date', 'yesno', 'choice'] as const).includes(f.type) ? f.type : 'text',
+      ...(f.unit?.trim() ? { unit: f.unit.trim().slice(0, 20) } : {}),
+      ...(f.type === 'choice' ? { options: (f.options ?? []).map(o => String(o).trim()).filter(Boolean) } : {}),
+      ...(f.required ? { required: true } : {}),
+    }))
+    .filter(f => f.label)
+    .slice(0, 12)
+}
 
 function clean(questions: Question[]): Question[] {
   return questions
@@ -16,6 +30,10 @@ function clean(questions: Question[]): Question[] {
       ...(q.help?.trim() ? { help: q.help.trim().slice(0, 600) } : {}),
       ...((q.type === 'number' || q.type === 'text') && q.unit?.trim() ? { unit: q.unit.trim().slice(0, 20) } : {}),
       ...(hasOptions(q.type) && q.other ? { other: true } : {}),
+      ...(q.type === 'fields' || q.type === 'repeat' ? { fields: cleanFields(q.fields) } : {}),
+      ...(q.type === 'repeat' && q.addLabel?.trim() ? { addLabel: q.addLabel.trim().slice(0, 40) } : {}),
+      ...(q.type === 'repeat' && q.gate?.trim() ? { gate: q.gate.trim().slice(0, 300) } : {}),
+      ...(q.type === 'section' && q.sub ? { sub: true } : {}),
     }))
     .filter(q => q.label)
 }
@@ -37,6 +55,8 @@ export async function saveForm(form: {
   if (!form.title.trim()) return { error: 'Give the form a title.' }
   const questions = clean(form.questions)
   if (questions.length === 0) return { error: 'Add at least one question.' }
+  const empty = questions.find(q => (q.type === 'fields' || q.type === 'repeat') && !(q.fields ?? []).length)
+  if (empty) return { error: `"${empty.label}" needs at least one box.` }
   const few = questions.find(q => hasOptions(q.type) && (q.options?.length ?? 0) < 2)
   if (few) return { error: `"${few.label}" needs at least 2 options.` }
 
@@ -95,7 +115,7 @@ export async function submitFormResponse(formId: string, answers: Record<string,
   if (!athlete || !form) return { error: 'This form is no longer available.' }
 
   for (const q of form.questions) {
-    if (isAnswerable(q) && q.required && isBlank(answers[q.id])) return { error: `Please answer: ${q.label}` }
+    if (isMissing(q, answers[q.id])) return { error: `Please answer: ${q.label}` }
   }
   const { error } = await supabase.from('form_responses').upsert(
     { form_id: formId, athlete_id: athlete.id, period: currentPeriod(form.frequency), answers, submitted_at: new Date().toISOString() },

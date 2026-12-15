@@ -7,7 +7,7 @@ import { Modal } from '@/components/ui/Modal'
 import { Button } from '@/components/ui/Button'
 import { saveForm } from '@/app/actions/forms'
 import { listGroups, type Group } from '@/app/actions/groups'
-import { TYPE_LABEL, FREQ_LABEL, hasOptions, publicFormUrl, type Question, type QuestionType, type FormRow } from '@/lib/forms'
+import { TYPE_LABEL, FREQ_LABEL, hasOptions, publicFormUrl, type Question, type QuestionType, type FormRow, type SubField } from '@/lib/forms'
 import type { FormDraft } from '@/lib/formParse'
 import { cn } from '@/lib/utils'
 
@@ -146,11 +146,11 @@ export function FormEditor({ form, trigger, draft, defaultOpen = false, onClosed
             {questions.map((q, i) => (
               <div key={q.id} className={cn('rounded-lg border p-3 space-y-2', q.type === 'section' ? 'border-blue-600/40 bg-blue-600/5' : 'border-zinc-800 bg-zinc-800/30')}>
                 <div className="flex items-center gap-2">
-                  <span className="text-xs text-zinc-500 w-5">{q.type === 'section' ? '§' : `${questions.slice(0, i + 1).filter(x => x.type !== 'section').length}.`}</span>
+                  <span className="text-xs text-zinc-500 w-7 shrink-0 text-right">{q.type === 'section' ? '§' : `${questions.slice(0, i + 1).filter(x => x.type !== 'section').length}.`}</span>
                   <input value={q.label} onChange={e => update(i, { label: e.target.value })} placeholder={q.type === 'section' ? 'Section heading' : 'Question'} className={cn(inputCls, q.type === 'section' && 'font-semibold uppercase')} />
                 </div>
                 <div className="flex flex-wrap items-center gap-2 pl-7">
-                  <select value={q.type} onChange={e => update(i, { type: e.target.value as QuestionType, options: hasOptions(e.target.value as QuestionType) ? (q.options?.length ? q.options : ['', '']) : undefined })} className="bg-zinc-800 border border-zinc-700 rounded-md px-2 py-1.5 text-xs text-white">
+                  <select value={q.type} onChange={e => { const t = e.target.value as QuestionType; update(i, { type: t, options: hasOptions(t) ? (q.options?.length ? q.options : ['', '']) : undefined, fields: t === 'fields' || t === 'repeat' ? (q.fields?.length ? q.fields : [{ key: 'f1', label: '', type: 'text' }]) : undefined }) }} className="bg-zinc-800 border border-zinc-700 rounded-md px-2 py-1.5 text-xs text-white">
                     {Object.entries(TYPE_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
                   </select>
                   {q.type !== 'section' && (
@@ -174,6 +174,33 @@ export function FormEditor({ form, trigger, draft, defaultOpen = false, onClosed
                 {(q.type === 'section' || q.help) && (
                   <div className="pl-7">
                     <input value={q.help ?? ''} onChange={e => update(i, { help: e.target.value })} placeholder="Small text under it (optional)" className={cn(inputCls, 'py-1.5 text-xs')} />
+                  </div>
+                )}
+                {(q.type === 'fields' || q.type === 'repeat') && (
+                  <div className="pl-9 space-y-1.5">
+                    {q.type === 'repeat' && (
+                      <div className="grid gap-1.5 sm:grid-cols-2">
+                        <input value={q.gate ?? ''} onChange={e => update(i, { gate: e.target.value })} placeholder="Yes/No asked first (optional)" className={cn(inputCls, 'py-1.5 text-xs')} />
+                        <input value={q.addLabel ?? ''} onChange={e => update(i, { addLabel: e.target.value })} placeholder="Button text, e.g. Add injury" className={cn(inputCls, 'py-1.5 text-xs')} />
+                      </div>
+                    )}
+                    <p className="text-[11px] uppercase tracking-wider text-zinc-500">{q.type === 'repeat' ? 'Boxes in each row' : 'Boxes on this line'}</p>
+                    {(q.fields ?? []).map((f, k) => {
+                      const setF = (patch: Partial<SubField>) => update(i, { fields: (q.fields ?? []).map((x, m) => (m === k ? { ...x, ...patch } : x)) })
+                      return (
+                        <div key={k} className="flex flex-wrap items-center gap-1.5">
+                          <input value={f.label} onChange={e => setF({ label: e.target.value })} placeholder="Box label" className={cn(inputCls, 'py-1.5 text-xs flex-1 min-w-[8rem]')} />
+                          <select value={f.type} onChange={e => setF({ type: e.target.value as SubField['type'], options: e.target.value === 'choice' ? (f.options?.length ? f.options : []) : undefined })} className="bg-zinc-800 border border-zinc-700 rounded-md px-2 py-1.5 text-xs text-white">
+                            <option value="text">Text</option><option value="number">Number</option><option value="date">Date</option><option value="yesno">Yes / No</option><option value="choice">Drop-down</option>
+                          </select>
+                          {f.type === 'number' && <input value={f.unit ?? ''} onChange={e => setF({ unit: e.target.value })} placeholder="Unit" className="w-16 bg-zinc-800 border border-zinc-700 rounded-md px-2 py-1.5 text-xs text-white placeholder-zinc-500" />}
+                          {f.type === 'choice' && <input value={(f.options ?? []).join(', ')} onChange={e => setF({ options: e.target.value.split(',').map(x => x.trim()) })} placeholder="Choices, comma separated" className={cn(inputCls, 'py-1.5 text-xs flex-1 min-w-[10rem]')} />}
+                          <label className="flex items-center gap-1 text-[11px] text-zinc-400"><input type="checkbox" checked={!!f.required} onChange={e => setF({ required: e.target.checked })} className="accent-blue-600" />Req.</label>
+                          <button onClick={() => update(i, { fields: (q.fields ?? []).filter((_, m) => m !== k) })} className="p-1 text-zinc-500 hover:text-red-400"><Trash2 className="w-3.5 h-3.5" /></button>
+                        </div>
+                      )
+                    })}
+                    <button onClick={() => update(i, { fields: [...(q.fields ?? []), { key: `f${Date.now() % 100000}`, label: '', type: 'text' }] })} className="text-xs text-blue-400">+ Add box</button>
                   </div>
                 )}
                 {hasOptions(q.type) && (

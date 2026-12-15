@@ -3,10 +3,10 @@
 // so "Age *  yrs   School" becomes two questions instead of one run-together line.
 // Returns null when the PDF doesn't look like this kind of form, so the plain-text reader is used.
 
-import type { Question } from './forms'
+import type { Question, SubField } from './forms'
 import type { FormDraft } from './formParse'
 
-type Q = Omit<Question, 'id'>
+type Q = Omit<Question, 'id'> & { _row?: string }
 type It = { s: string; x: number; x1: number; y: number; size: number; bold: boolean; page: number }
 type Cell = { x0: number; x1: number; y0: number; y1: number; page: number }
 
@@ -184,28 +184,35 @@ export async function parsePdfFormLayout(data: Uint8Array): Promise<FormDraft | 
       lastY = r[0].y
     }
     const qs: Q[] = []
-    let blank = 0
+    let blankRows = 0
+    let repeatFields: SubField[] | null = null
     for (const r of bodyRows) {
       r.forEach(i => used.add(i))
       const first = r.find(i => colOf(i.x) === 0 && kind.get(i) !== 'box' && kind.get(i) !== 'option')
-      const name = first ? first.s.replace(/\s*\*\s*$/, '') : `${heads[0].s.split(/\s*\/\s*/)[0]} ${++blank}`
+      const fields: SubField[] = []
       heads.forEach((h, c) => {
         if (c === 0 && first) return
         const inCol = r.filter(i => colOf(i.x) === c && i !== first)
         const text = inCol.filter(i => kind.get(i) === 'cell' || kind.get(i) === 'label').map(i => i.s).join(' ').trim()
         const opts = inCol.filter(i => kind.get(i) === 'option').map(i => i.s)
-        const head = h.s.replace(/\s*\((lbs?|kg)\)\s*$/i, '')
+        const head = h.s.replace(/\s*\((lbs?|kg)\)\s*$/i, '').trim()
         const unit = h.s.match(/\((lbs?|kg)\)/i)?.[1]
-        const label = `${name} — ${head.replace(/\?$/, '')}`
-        if (opts.length === 2 && opts.every(o => /^(y|n|yes|no)$/i.test(o))) qs.push({ label: `${label}?`.replace('??', '?'), type: 'yesno' })
-        else if (opts.length >= 2) qs.push({ label, type: 'choice', options: opts })
-        else if (/^[—–-]$/.test(text)) { /* not used for this row */ }
-        else if (/^(\d+\s+){1,}\d+$/.test(text)) qs.push({ label, type: 'choice', options: text.split(/\s+/) })
-        else if (/\s\/\s/.test(text)) qs.push({ label, type: 'choice', options: text.split(/\s*\/\s*/) })
-        else if (unit || /weight|lbs|kg/i.test(h.s)) qs.push({ label, type: 'number', unit: unit ?? 'lbs' })
-        else if (/^date$/i.test(head)) qs.push({ label, type: 'text' })
-        else qs.push({ label, type: 'text' })
+        const key = `c${c + 1}`
+        if (opts.length === 2 && opts.every(o => /^(y|n|yes|no)$/i.test(o))) fields.push({ key, label: head, type: 'yesno' })
+        else if (opts.length >= 2) fields.push({ key, label: head, type: 'choice', options: opts })
+        else if (/^[—–-]$/.test(text)) { /* this lift has no choice here */ }
+        else if (/^(\d+\s+){1,}\d+$/.test(text)) fields.push({ key, label: head, type: 'choice', options: text.split(/\s+/) })
+        else if (/\s\/\s/.test(text)) fields.push({ key, label: head, type: 'choice', options: text.split(/\s*\/\s*/) })
+        else if (unit || /weight|lbs|kg/i.test(h.s)) fields.push({ key, label: head, type: 'number', unit: unit ?? 'lbs' })
+        else fields.push({ key, label: head, type: 'text' })
       })
+      if (first) qs.push({ label: first.s.replace(/\s*\*\s*$/, ''), type: 'fields', fields })
+      else { blankRows++; repeatFields ??= fields }
+    }
+    // Blank rows to fill in (an injury list) -> one list the athlete adds rows to
+    if (repeatFields && blankRows) {
+      const what = heads[0].s.split(/\s*\/\s*/)[0].trim()
+      qs.push({ label: `${heads[0].s.replace(/\s*\/\s*/g, ' / ')} list`, type: 'repeat', fields: repeatFields, addLabel: `Add ${what.toLowerCase()}`, gate: '' })
     }
     tables.push({ y: heads[0].y, qs })
   }
@@ -245,7 +252,7 @@ export async function parsePdfFormLayout(data: Uint8Array): Promise<FormDraft | 
     const cols = Array.from(new Set(c.opts.map(o => Math.round(o.x / 8)))).sort((a, b) => a - b)
     // Tall grids (a few columns, many rows) read down each column; wide ones read across
     const rowsN = groupRows(c.opts, 6).length
-    const grid = rowsN > 1 && cols.length <= 4 && rowsN > cols.length - 1
+    const grid = rowsN > 1 && cols.length <= 3
     const ordered = grid ? cols.flatMap(k => c.opts.filter(o => Math.round(o.x / 8) === k).sort((a, b) => a.y - b.y)) : c.opts.sort((a, b) => a.y - b.y || a.x - b.x)
     optsFor.set(owner, [...(optsFor.get(owner) ?? []), ...ordered])
   }
@@ -290,8 +297,19 @@ export async function parsePdfFormLayout(data: Uint8Array): Promise<FormDraft | 
       if (section) { section.help = [section.help, ev.text].filter(Boolean).join(' '); sectionHelp = section.help ?? '' }
       continue
     }
-    if (ev.kind === 'table') { ev.qs!.forEach(push); continue }
+    if (ev.kind === 'table') {
+      for (const q of ev.qs!) {
+        if (q.type === 'repeat') {
+          q.label = `${q.fields![0].label} history`
+          q.gate = sectionHelp ? `${sectionHelp.replace(/\.\s*$/, '')} — any to list?` : 'Any to list?'
+        }
+        push(q)
+      }
+      continue
+    }
     const l = ev.label!
+    const row = `${l.page}:${Math.round(l.y)}`
+    const at = questions.length
     const required = /\*/.test(l.text)
     let label = l.text.replace(/\s*\*\s*/g, ' ').replace(/\s+/g, ' ').trim()
     const opts = (optsFor.get(l) ?? []).map(o => o.s)
@@ -302,11 +320,10 @@ export async function parsePdfFormLayout(data: Uint8Array): Promise<FormDraft | 
     const hasCells = cells.some(c => c.page === l.page)
     if (isLeft && !opts.length && !units.length && hasCells && !l.parts.some(inCell)) {
       sub = label
-      push({ label, type: 'section' })
+      push({ label, type: 'section', sub: true })
       continue
     }
     // Generic names under a heading get the heading's name ("Emergency contact — Name")
-    if (sub && /^(name|relationship|phone|e-?mail|address|date)$/i.test(label)) label = `${sub} — ${label}`
     if (/signature/i.test(label)) label = `${label} (type your full name)`
 
     if (opts.length) {
@@ -332,24 +349,77 @@ export async function parsePdfFormLayout(data: Uint8Array): Promise<FormDraft | 
       continue
     }
     const us = units.filter(u => !/^[_\s/]+$/.test(u))
-    if (units.some(u => /^[_\s/]{6,}$/.test(u) && /\//.test(u))) { push({ label, type: 'date', required }); continue }
+    if (units.some(u => /^[_\s/]{6,}$/.test(u) && /\//.test(u))) { push({ label, type: 'date', required }); questions[questions.length - 1]._row = row; continue }
     if (us.length >= 2 && us.every(u => /^(ft|in)$/i.test(u))) {
-      push({ label: `${label} (ft)`, type: 'number', required, unit: 'ft' })
-      push({ label: `${label} (in)`, type: 'number', required, unit: 'in' })
+      push({ label, type: 'fields', required, fields: [
+        { key: 'ft', label: `${label} (ft)`, type: 'number', unit: 'ft', ...(required ? { required } : {}) },
+        { key: 'in', label: `${label} (in)`, type: 'number', unit: 'in' },
+      ] })
+      questions[questions.length - 1]._row = row
       continue
     }
-    if (us.length && /^y\s*\/\s*n$/i.test(us[0])) { push({ label: label.replace(/\?*$/, '?'), type: 'yesno', required }); continue }
-    if (us.length && /min\s*:\s*sec/i.test(us[0])) { push({ label: `${label} (min:sec)`, type: 'text', required, unit: 'min:sec' }); continue }
-    if (us.length) { push({ label, type: 'number', required, unit: us[0] }); continue }
-    if (/^date$|\bdate$/i.test(label) && !/dates/i.test(label)) { push({ label, type: 'date', required }); continue }
+    if (us.length && /^y\s*\/\s*n$/i.test(us[0])) { push({ label: label.replace(/\?*$/, '?'), type: 'yesno', required }); questions[questions.length - 1]._row = row; continue }
+    if (us.length && /min\s*:\s*sec/i.test(us[0])) { push({ label: `${label} (min:sec)`, type: 'text', required, unit: 'min:sec' }); questions[questions.length - 1]._row = row; continue }
+    if (us.length) { push({ label, type: 'number', required, unit: us[0] }); questions[questions.length - 1]._row = row; continue }
+    if (/^date$|\bdate$/i.test(label) && !/dates/i.test(label)) { push({ label, type: 'date', required }); questions[questions.length - 1]._row = row; continue }
     push({ label, type: 'text', required })
+    questions[questions.length - 1]._row = row
+    void at
   }
+
+  // ---------- put things that sit on one line together ----------
+  const toFields = (q: Q, n: number): SubField[] => q.type === 'fields'
+    ? (q.fields ?? []).map(f => ({ ...f, key: `${f.key}${n}` }))
+    : [{ key: `f${n}`, label: q.label, type: q.type as SubField['type'], ...(q.unit ? { unit: q.unit } : {}), ...(q.required ? { required: true } : {}) }]
+  const merged: Q[] = []
+  for (const q of questions) {
+    const prev = merged[merged.length - 1]
+    if (prev && q._row && prev._row && Math.abs(Number(q._row.split(':')[1]) - Number(prev._row.split(':')[1])) < 8 && q._row.split(':')[0] === prev._row.split(':')[0]) {
+      const fields = [...toFields(prev, 1), ...toFields(q, 2)].map((f, k) => ({ ...f, key: `f${k + 1}` }))
+      merged[merged.length - 1] = { label: fields.map(f => f.label).join(' · '), type: 'fields', fields, required: fields.some(f => f.required), _row: q._row }
+      continue
+    }
+    merged.push(q)
+  }
+
+  // ---------- "Target 1, Target 2, Target 3…" -> one list ----------
+  const listed: Q[] = []
+  for (let i = 0; i < merged.length; i++) {
+    const q = merged[i]
+    const parts = q.type === 'fields' ? (q.fields ?? []).map(f => f.label) : q.type === 'text' ? [q.label] : []
+    const base = parts.length && parts.every(p => /^(.*\D)\s*1$|^(.*\D)\s*\d+$/.test(p)) ? parts[0].replace(/\s*\d+$/, '') : null
+    if (base && parts.every(p => p.replace(/\s*\d+$/, '') === base)) {
+      let n = parts.length
+      let j = i + 1
+      while (j < merged.length) {
+        const nq = merged[j]
+        const np = nq.type === 'fields' ? (nq.fields ?? []).map(f => f.label) : nq.type === 'text' ? [nq.label] : []
+        if (!np.length || !np.every(p => p.replace(/\s*\d+$/, '') === base)) break
+        n += np.length; j++
+      }
+      if (n >= 3) {
+        const head = listed[listed.length - 1]
+        const fromHead = head && head.type === 'section' && head.sub
+        const label = fromHead ? head.label.replace(/\s*\(.*\)\s*$/, '') : `${base}s`
+        const help = fromHead ? head.label.match(/\((.*)\)\s*$/)?.[1] : undefined
+        if (fromHead) listed.pop()
+        listed.push({ label, type: 'repeat', fields: [{ key: 'f1', label: base, type: 'text' }], addLabel: `Add ${base.toLowerCase()}`, ...(help ? { help: cap(help) } : {}) })
+        i = j - 1
+        continue
+      }
+    }
+    listed.push(q)
+  }
+  questions.length = 0
+  questions.push(...listed.map(({ _row, ...q }) => { void _row; return q }))
 
   // Drop empty section headings (e.g. a heading with nothing under it)
   const clean = questions.filter((q, i) => q.type !== 'section' || (questions[i + 1] && questions[i + 1].type !== 'section') || q.help)
   if (clean.filter(q => q.type !== 'section').length < 5) return null
   return { title: title || '', description, questions: clean }
 }
+
+const cap = (t: string) => (t ? t[0].toUpperCase() + t.slice(1) : t)
 
 /** Items on (about) the same line */
 function groupRows(list: It[], tol: number): It[][] {

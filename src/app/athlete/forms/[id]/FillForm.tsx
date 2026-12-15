@@ -7,8 +7,8 @@ import { normalizeNumbers } from '@/lib/voice/parse'
 import { useRouter } from 'next/navigation'
 import { Button } from '@/components/ui/Button'
 import { submitFormResponse } from '@/app/actions/forms'
-import { isAnswerable, type FormRow } from '@/lib/forms'
-import { QuestionInput, SectionHeading } from '@/components/form/QuestionInput'
+import { isAnswerable, sectionNumber, type FormRow } from '@/lib/forms'
+import { QuestionInput, SectionHeading, sameAsBoxes } from '@/components/form/QuestionInput'
 import { cn } from '@/lib/utils'
 
 export function FillForm({ form, initial }: { form: FormRow; initial: Record<string, unknown> }) {
@@ -53,7 +53,7 @@ export function FillForm({ form, initial }: { form: FormRow; initial: Record<str
     for (let i = 0; i < form.questions.length; i++) {
       if (!alive()) return
       const q = form.questions[i]
-      if (!isAnswerable(q)) continue
+      if (!isAnswerable(q) || q.type === 'fields' || q.type === 'repeat') continue
       setActiveQ(i)
       document.getElementById(`fq-${q.id}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' })
       const how = q.type === 'scale' ? ' From 1 to 10.' : q.type === 'yesno' ? ' Yes or no.' : q.type === 'choice' ? ` Say ${(q.options ?? []).join(', or ')}.` : q.type === 'multi' ? ` Say any that apply: ${(q.options ?? []).join(', ')}.` : ''
@@ -110,12 +110,11 @@ export function FillForm({ form, initial }: { form: FormRow; initial: Record<str
         </button>
       )}
       {form.questions.map((q, i) => {
-        if (!isAnswerable(q)) return <SectionHeading key={q.id} q={q} />
-        const n = form.questions.slice(0, i + 1).filter(isAnswerable).length
+        if (!isAnswerable(q)) return <SectionHeading key={q.id} q={q} n={sectionNumber(form.questions, i)} />
         return (
           <div key={q.id} id={`fq-${q.id}`} className={cn('rounded-xl border bg-zinc-900 p-4 space-y-3', activeQ === i ? 'border-blue-500 ring-2 ring-blue-500/30' : 'border-zinc-800')}>
             <div>
-              <p className="text-sm font-medium text-white">{n}. {q.label}{q.required && <span className="text-red-400"> *</span>}</p>
+              {!sameAsBoxes(q) && <p className="text-sm font-medium text-white">{q.label}{q.required && q.type !== 'fields' && <span className="text-red-400"> *</span>}</p>}
               {q.help && <p className="mt-0.5 text-xs text-zinc-500">{q.help}</p>}
             </div>
             <QuestionInput q={q} value={answers[q.id]} onChange={v => set(q.id, v)} />

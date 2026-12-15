@@ -3,8 +3,8 @@
 import { useState } from 'react'
 import { CheckCircle2, Download } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
-import { formatAnswer, isAnswerable, isBlank, type Question } from '@/lib/forms'
-import { QuestionInput, SectionHeading } from '@/components/form/QuestionInput'
+import { formatAnswer, isAnswerable, isMissing, sectionNumber, type Question } from '@/lib/forms'
+import { QuestionInput, SectionHeading, sameAsBoxes } from '@/components/form/QuestionInput'
 import { cn } from '@/lib/utils'
 
 const inputCls = 'w-full rounded-xl border border-zinc-700 bg-zinc-800 px-3 py-3 text-base text-white placeholder-zinc-500 focus:outline-none focus:ring-2 focus:ring-blue-500'
@@ -25,7 +25,7 @@ export function PublicForm({ slug, title, questions, brand }: { slug: string; ti
     setError('')
     if (!name.trim()) return setError('Please enter your name.')
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email.trim())) return setError('Please enter a valid email.')
-    const missing = questions.find(q => isAnswerable(q) && q.required && isBlank(answers[q.id]))
+    const missing = questions.find(q => isMissing(q, answers[q.id]))
     if (missing) {
       document.getElementById(`pq-${missing.id}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' })
       return setError(`Please answer: ${missing.label}`)
@@ -89,13 +89,12 @@ export function PublicForm({ slug, title, questions, brand }: { slug: string; ti
       </div>
 
       {questions.map((q, i) => {
-        if (!isAnswerable(q)) return <SectionHeading key={q.id} q={q} />
-        const n = questions.slice(0, i + 1).filter(isAnswerable).length
+        if (!isAnswerable(q)) return <SectionHeading key={q.id} q={q} n={sectionNumber(questions, i)} />
         return (
           <fieldset key={q.id} id={`pq-${q.id}`} className="rounded-2xl border border-line bg-panel p-4 space-y-3">
             <legend className="sr-only">{q.label}</legend>
             <div>
-              <p className="text-sm font-semibold text-white">{n}. {q.label}{q.required && <span className="text-red-400"> *</span>}</p>
+              {!sameAsBoxes(q) && <p className="text-sm font-semibold text-white">{q.label}{q.required && q.type !== 'fields' && <span className="text-red-400"> *</span>}</p>}
               {q.help && <p className="mt-0.5 text-xs text-zinc-500">{q.help}</p>}
             </div>
             <QuestionInput q={q} value={answers[q.id]} onChange={v => set(q.id, v)} size="lg" />

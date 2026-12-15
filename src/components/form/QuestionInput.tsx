@@ -1,10 +1,14 @@
 'use client'
 
 // One question's answer box, used by the athlete form and the public link form.
-import type { Question } from '@/lib/forms'
+import { Plus, X } from 'lucide-react'
+import type { Question, SubField, RepeatAnswer } from '@/lib/forms'
 import { cn } from '@/lib/utils'
 
 const OTHER = /^other\b/i
+
+/** A boxes-on-a-line question whose title just repeats its box labels (shown once, on the boxes) */
+export const sameAsBoxes = (q: Question) => q.type === 'fields' && q.label === (q.fields ?? []).map(f => f.label).join(' · ')
 
 export function QuestionInput({ q, value, onChange, size = 'md' }: {
   q: Question
@@ -19,6 +23,50 @@ export function QuestionInput({ q, value, onChange, size = 'md' }: {
     on ? 'border-blue-500 bg-blue-600 text-white' : 'border-zinc-700 bg-zinc-800 text-zinc-300 hover:border-zinc-500')
 
   if (q.type === 'section') return null
+
+  if (q.type === 'fields') {
+    const o = (value && typeof value === 'object' ? value : {}) as Record<string, unknown>
+    return <FieldRow fields={q.fields ?? []} value={o} onChange={v => onChange(v)} big={big} />
+  }
+
+  if (q.type === 'repeat') {
+    const a = (value && typeof value === 'object' ? value : { rows: [] }) as RepeatAnswer
+    const rows = a.rows ?? []
+    const open = !q.gate || a.has === true
+    const blank = () => Object.fromEntries((q.fields ?? []).map(f => [f.key, '']))
+    return (
+      <div className="space-y-3">
+        {q.gate && (
+          <div className="space-y-2">
+            <p className="text-sm text-zinc-300">{q.gate}</p>
+            <div className="flex gap-2">
+              <button type="button" onClick={() => onChange({ has: true, rows: rows.length ? rows : [blank()] })} className={pill(a.has === true)}>Yes</button>
+              <button type="button" onClick={() => onChange({ has: false, rows: [] })} className={pill(a.has === false)}>No</button>
+            </div>
+          </div>
+        )}
+        {open && (
+          <>
+            {(rows.length ? rows : q.gate ? [] : [blank()]).map((r, k, all) => (
+              <div key={k} className="relative rounded-lg border border-zinc-700/70 bg-zinc-950/40 p-3">
+                <div className="mb-2 flex items-center justify-between">
+                  <span className="text-xs font-semibold uppercase tracking-wider text-zinc-500">{q.fields?.length === 1 ? `#${k + 1}` : `${(q.addLabel ?? 'Item').replace(/^add\s+(an?\s+)?/i, '')} ${k + 1}`}</span>
+                  {all.length > 1 && (
+                    <button type="button" aria-label="Remove" onClick={() => onChange({ ...a, rows: all.filter((_, m) => m !== k) })} className="p-1 text-zinc-500 hover:text-red-400"><X className="h-4 w-4" /></button>
+                  )}
+                </div>
+                <FieldRow fields={q.fields ?? []} value={r} big={big} onChange={v => onChange({ ...a, rows: all.map((x, m) => (m === k ? v : x)) })} />
+              </div>
+            ))}
+            <button type="button" onClick={() => onChange({ ...a, rows: [...(rows.length ? rows : q.gate ? [] : [blank()]), blank()] })}
+              className="flex items-center gap-1.5 text-sm font-medium text-blue-400 hover:text-blue-300">
+              <Plus className="h-4 w-4" /> {q.addLabel ?? 'Add another'}
+            </button>
+          </>
+        )}
+      </div>
+    )
+  }
 
   if (q.type === 'scale') {
     return (
@@ -99,12 +147,77 @@ export function QuestionInput({ q, value, onChange, size = 'md' }: {
   return <textarea value={String(value ?? '')} onChange={e => onChange(e.target.value)} rows={2} placeholder={q.unit ?? undefined} className={cn(inputCls, 'resize-none')} />
 }
 
-/** A section heading inside a form */
-export function SectionHeading({ q }: { q: Question }) {
+/** A section heading inside a form (number + title, like the paper form) */
+export function SectionHeading({ q, n }: { q: Question; n?: number }) {
+  if (q.sub) {
+    return (
+      <div className="pt-2">
+        <h4 className="text-sm font-bold uppercase tracking-wider text-blue-300">{q.label}</h4>
+        {q.help && <p className="mt-0.5 text-xs text-zinc-400">{q.help}</p>}
+      </div>
+    )
+  }
   return (
-    <div className="pt-3">
-      <h3 className="font-display text-xl font-extrabold uppercase tracking-wide text-white">{q.label}</h3>
-      {q.help && <p className="mt-0.5 text-sm text-zinc-400 whitespace-pre-line">{q.help}</p>}
+    <div className="flex items-start gap-3 border-t border-zinc-800 pt-6 first:border-0 first:pt-0">
+      {n != null && (
+        <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-blue-600 text-sm font-bold text-white">{n}</span>
+      )}
+      <div>
+        <h3 className="font-display text-xl font-extrabold uppercase tracking-wide text-white">{q.label}</h3>
+        {q.help && <p className="mt-0.5 text-sm text-zinc-400 whitespace-pre-line">{q.help}</p>}
+      </div>
     </div>
   )
+}
+
+/** Several boxes side by side (they stack on a phone) */
+function FieldRow({ fields, value, onChange, big }: {
+  fields: SubField[]
+  value: Record<string, unknown>
+  onChange: (v: Record<string, unknown>) => void
+  big: boolean
+}) {
+  const cols = fields.length >= 3 ? 'sm:grid-cols-3' : fields.length === 2 ? 'sm:grid-cols-2' : ''
+  return (
+    <div className={cn('grid grid-cols-1 gap-3', cols)}>
+      {fields.map(f => (
+        <label key={f.key} className="block space-y-1">
+          <span className="text-xs font-medium text-zinc-400">{f.label}{f.required && <span className="text-red-400"> *</span>}</span>
+          <SubFieldInput f={f} value={value[f.key]} big={big} onChange={v => onChange({ ...value, [f.key]: v })} />
+        </label>
+      ))}
+    </div>
+  )
+}
+
+function SubFieldInput({ f, value, onChange, big }: { f: SubField; value: unknown; onChange: (v: unknown) => void; big: boolean }) {
+  const cls = cn('w-full bg-zinc-800 border border-zinc-700 text-white placeholder-zinc-500 focus:outline-none focus:ring-2 focus:ring-blue-500',
+    big ? 'rounded-xl px-3 py-2.5 text-base' : 'rounded-lg px-3 py-2 text-sm')
+  if (f.type === 'choice') {
+    return (
+      <select value={String(value ?? '')} onChange={e => onChange(e.target.value)} className={cls}>
+        <option value="">Select…</option>
+        {(f.options ?? []).map(o => <option key={o} value={o}>{o}</option>)}
+      </select>
+    )
+  }
+  if (f.type === 'yesno') {
+    return (
+      <select value={value === true ? 'yes' : value === false ? 'no' : ''} onChange={e => onChange(e.target.value === 'yes' ? true : e.target.value === 'no' ? false : '')} className={cls}>
+        <option value="">Select…</option>
+        <option value="yes">Yes</option>
+        <option value="no">No</option>
+      </select>
+    )
+  }
+  if (f.type === 'date') return <input type="date" value={String(value ?? '')} onChange={e => onChange(e.target.value)} className={cls} />
+  if (f.type === 'number') {
+    return (
+      <div className="relative">
+        <input value={String(value ?? '')} onChange={e => onChange(e.target.value === '' ? '' : Number(e.target.value.replace(/[^\d.]/g, '')))} inputMode="decimal" className={cn(cls, f.unit && 'pr-12')} />
+        {f.unit && <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-xs text-zinc-500">{f.unit}</span>}
+      </div>
+    )
+  }
+  return <input value={String(value ?? '')} onChange={e => onChange(e.target.value)} placeholder={f.unit} className={cls} />
 }
