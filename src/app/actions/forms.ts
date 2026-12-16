@@ -47,6 +47,8 @@ export async function saveForm(form: {
   frequency: FormRow['frequency']
   questions: Question[]
   group_id: string | null
+  group_ids?: string[]
+  athlete_ids?: string[]
   active: boolean
   isPublic?: boolean
   showAthletes?: boolean
@@ -68,7 +70,9 @@ export async function saveForm(form: {
     description: form.description.trim() || null,
     frequency: form.frequency,
     questions,
-    group_id: form.group_id || null,
+    group_id: null as string | null,
+    group_ids: Array.from(new Set(form.group_ids ?? (form.group_id ? [form.group_id] : []))),
+    athlete_ids: Array.from(new Set(form.athlete_ids ?? [])),
     active: form.active,
     show_athletes: form.showAthletes ?? true,
     public_slug: null as string | null,
@@ -79,9 +83,17 @@ export async function saveForm(form: {
     const base = row.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'form'
     row.public_slug = existing || `${base}-${Math.random().toString(36).slice(2, 8)}`
   }
-  const res = form.id
-    ? await supabase.from('forms').update(row).eq('id', form.id).select('id').single()
-    : await supabase.from('forms').insert(row).select('id').single()
+  const write = (r: Record<string, unknown>) => form.id
+    ? supabase.from('forms').update(r).eq('id', form.id).select('id').single()
+    : supabase.from('forms').insert(r).select('id').single()
+  let res = await write(row)
+  if (res.error && /group_ids|athlete_ids/.test(res.error.message)) {
+    // Before form_targets.sql is run: one group only
+    if (row.athlete_ids.length || row.group_ids.length > 1) return { error: 'Run form_targets.sql in Supabase first to pick more than one group or single athletes.' }
+    const { group_ids, athlete_ids, ...old } = row
+    void athlete_ids
+    res = await write({ ...old, group_id: group_ids[0] ?? null })
+  }
   if (res.error) return { error: res.error.message }
   revalidatePath('/coach/forms')
   revalidatePath('/athlete/forms')

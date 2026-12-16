@@ -2,11 +2,11 @@
 
 import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
-import { Plus, Trash2, ArrowUp, ArrowDown } from 'lucide-react'
+import { Plus, Trash2, ArrowUp, ArrowDown, ChevronDown } from 'lucide-react'
 import { Modal } from '@/components/ui/Modal'
 import { Button } from '@/components/ui/Button'
 import { saveForm } from '@/app/actions/forms'
-import { listGroups, type Group } from '@/app/actions/groups'
+import { listGroups, listMyAthletes, type Group } from '@/app/actions/groups'
 import { groupLabel } from '@/lib/groups'
 import { TYPE_LABEL, FREQ_LABEL, hasOptions, publicFormUrl, type Question, type QuestionType, type FormRow, type SubField } from '@/lib/forms'
 import type { FormDraft } from '@/lib/formParse'
@@ -72,7 +72,11 @@ export function FormEditor({ form, trigger, draft, defaultOpen = false, onClosed
   const [title, setTitle] = useState(form?.title ?? draft?.title ?? '')
   const [description, setDescription] = useState(form?.description ?? draft?.description ?? '')
   const [frequency, setFrequency] = useState<FormRow['frequency']>(form?.frequency ?? 'once')
-  const [groupId, setGroupId] = useState<string>(form?.group_id ?? '')
+  const [groupIds, setGroupIds] = useState<string[]>(form?.group_ids?.length ? form.group_ids : form?.group_id ? [form.group_id] : [])
+  const [athleteIds, setAthleteIds] = useState<string[]>(form?.athlete_ids ?? [])
+  const [whoOpen, setWhoOpen] = useState(false)
+  const [whoSearch, setWhoSearch] = useState('')
+  const [roster, setRoster] = useState<{ id: string; name: string }[]>([])
   const [active, setActive] = useState(form?.active ?? true)
   const [isPublic, setIsPublic] = useState(!!form?.public_slug)
   const [showAthletes, setShowAthletes] = useState(form?.show_athletes ?? true)
@@ -84,6 +88,16 @@ export function FormEditor({ form, trigger, draft, defaultOpen = false, onClosed
   const [error, setError] = useState('')
 
   useEffect(() => { if (open) listGroups().then(setGroups) }, [open])
+  useEffect(() => { if (open) listMyAthletes().then(setRoster) }, [open])
+  const whoSummary = (() => {
+    if (!groupIds.length && !athleteIds.length) return 'All my athletes'
+    const names = [
+      ...groupIds.map(id => groups.find(g => g.id === id)).filter((g): g is Group => !!g).map(g => groupLabel(g, groups)),
+      ...athleteIds.map(id => roster.find(a => a.id === id)?.name).filter((n): n is string => !!n),
+    ]
+    if (!names.length) return `${groupIds.length + athleteIds.length} selected`
+    return names.length <= 2 ? names.join(', ') : `${names.slice(0, 2).join(', ')} +${names.length - 2} more`
+  })()
 
   function update(i: number, patch: Partial<Question>) {
     setQuestions(qs => qs.map((q, k) => (k === i ? { ...q, ...patch } : q)))
@@ -102,7 +116,7 @@ export function FormEditor({ form, trigger, draft, defaultOpen = false, onClosed
 
   async function save() {
     setBusy(true); setError('')
-    const res = await saveForm({ id: form?.id, title, description, frequency, questions, group_id: groupId || null, active, isPublic, showAthletes })
+    const res = await saveForm({ id: form?.id, title, description, frequency, questions, group_id: null, group_ids: groupIds, athlete_ids: athleteIds, active, isPublic, showAthletes })
     setBusy(false)
     if ('error' in res && res.error) { setError(res.error); return }
     setOpen(false)
@@ -135,12 +149,42 @@ export function FormEditor({ form, trigger, draft, defaultOpen = false, onClosed
                 {Object.entries(FREQ_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
               </select>
             </label>
-            <label className="text-xs text-zinc-400 space-y-1">Who
-              <select value={groupId} onChange={e => setGroupId(e.target.value)} className={inputCls}>
-                <option value="">All my athletes</option>
-                {groups.map(g => <option key={g.id} value={g.id}>{groupLabel(g, groups)} ({g.athleteIds.length})</option>)}
-              </select>
-            </label>
+            <div className="text-xs text-zinc-400 space-y-1 relative">
+              <span className="block">Who</span>
+              <button type="button" onClick={() => setWhoOpen(o => !o)} className={cn(inputCls, 'flex items-center justify-between text-left')}>
+                <span className="truncate">{whoSummary}</span>
+                <ChevronDown className={cn('w-4 h-4 shrink-0 text-zinc-400 transition-transform', whoOpen && 'rotate-180')} />
+              </button>
+              {whoOpen && (
+                <>
+                  <div className="fixed inset-0 z-10" onClick={() => setWhoOpen(false)} />
+                  <div className="absolute left-0 right-0 top-full z-20 mt-1 max-h-80 overflow-y-auto rounded-lg border border-zinc-700 bg-zinc-900 p-1.5 shadow-xl">
+                    <label className="flex items-center gap-2 rounded-md px-2 py-1.5 text-sm text-white hover:bg-zinc-800 cursor-pointer">
+                      <input type="checkbox" checked={!groupIds.length && !athleteIds.length} onChange={() => { setGroupIds([]); setAthleteIds([]) }} className="accent-blue-600" />
+                      All my athletes
+                    </label>
+                    {groups.length > 0 && <p className="px-2 pt-2 pb-1 text-[11px] uppercase tracking-wider text-zinc-500">Teams &amp; groups</p>}
+                    {groups.map(g => (
+                      <label key={g.id} className={cn('flex items-center gap-2 rounded-md px-2 py-1.5 text-sm text-zinc-200 hover:bg-zinc-800 cursor-pointer', g.parentId && 'pl-7')}>
+                        <input type="checkbox" checked={groupIds.includes(g.id)} onChange={() => setGroupIds(ids => ids.includes(g.id) ? ids.filter(x => x !== g.id) : [...ids, g.id])} className="accent-blue-600" />
+                        <span className="truncate">{g.parentId ? g.name : groupLabel(g, groups)}</span>
+                        <span className="ml-auto text-xs text-zinc-500">{g.athleteIds.length}</span>
+                      </label>
+                    ))}
+                    <p className="px-2 pt-2 pb-1 text-[11px] uppercase tracking-wider text-zinc-500">Athletes</p>
+                    <input value={whoSearch} onChange={e => setWhoSearch(e.target.value)} placeholder="Search athletes" className="mx-1 mb-1 w-[calc(100%-0.5rem)] bg-zinc-800 border border-zinc-700 rounded-md px-2 py-1.5 text-sm text-white placeholder-zinc-500 focus:outline-none" />
+                    {roster.filter(a => a.name.toLowerCase().includes(whoSearch.trim().toLowerCase())).map(a => (
+                      <label key={a.id} className="flex items-center gap-2 rounded-md px-2 py-1.5 text-sm text-zinc-200 hover:bg-zinc-800 cursor-pointer">
+                        <input type="checkbox" checked={athleteIds.includes(a.id)} onChange={() => setAthleteIds(ids => ids.includes(a.id) ? ids.filter(x => x !== a.id) : [...ids, a.id])} className="accent-blue-600" />
+                        <span className="truncate">{a.name}</span>
+                      </label>
+                    ))}
+                    {roster.length === 0 && <p className="px-2 py-1.5 text-xs text-zinc-500">No athletes yet.</p>}
+                  </div>
+                </>
+              )}
+              {(groupIds.length > 0 || athleteIds.length > 0) && <span className="block text-[11px] text-zinc-500">Anyone in a checked group or checked by name gets it.</span>}
+            </div>
           </div>
 
           <div className="space-y-3">

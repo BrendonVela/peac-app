@@ -56,6 +56,9 @@ export interface FormRow {
   frequency: 'once' | 'daily' | 'weekly'
   questions: Question[]
   group_id: string | null
+  /** Teams / sub-groups and single athletes who get it (none = all my athletes) */
+  group_ids?: string[]
+  athlete_ids?: string[]
   active: boolean
   created_at: string
   public_slug?: string | null

@@ -158,3 +158,12 @@ export async function assignProgramToGroup(programId: string, groupId: string, o
   revalidatePath(`/coach/programs/${programId}`)
   return { ok: true, added: toAdd.length, updated: opts.updateExisting ? ids.length - toAdd.length : 0, ids, start, startWeek: (extra.start_week as number) ?? 1 }
 }
+
+/** The acting coach's athletes (id + name), A to Z */
+export async function listMyAthletes(): Promise<{ id: string; name: string }[]> {
+  const supabase = createClient()
+  const coachId = await getActingCoachId()
+  if (!coachId) return []
+  const { data } = await supabase.from('athletes').select('id, name').eq('coach_id', coachId).order('name')
+  return (data ?? []) as { id: string; name: string }[]
+}
