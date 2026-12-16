@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useMemo, useState } from 'react'
-import { Users, Send, Search, CornerDownRight } from 'lucide-react'
+import { Users, Send, Search, CornerDownRight, Check } from 'lucide-react'
 import { Modal } from '@/components/ui/Modal'
 import { Button } from '@/components/ui/Button'
 import { listGroups, listMyAthletes, type Group } from '@/app/actions/groups'
@@ -116,11 +116,19 @@ export function GroupMessage({ open, onClose, onSent }: { open: boolean; onClose
               const on = athleteIds.includes(a.id)
               const viaGroup = !on && picked.some(p => p.id === a.id)
               return (
-                <label key={a.id} className="flex cursor-pointer items-center gap-3 px-3 py-2 text-sm hover:bg-zinc-800/50">
-                  <input type="checkbox" checked={on || viaGroup} disabled={viaGroup} onChange={() => toggle(athleteIds, setAthleteIds, a.id)} className="accent-blue-600" />
+                <button
+                  key={a.id}
+                  type="button"
+                  onClick={() => { if (!viaGroup) toggle(athleteIds, setAthleteIds, a.id) }}
+                  className={cn('flex w-full items-center gap-3 px-3 py-2 text-left text-sm hover:bg-zinc-800/50', viaGroup && 'cursor-default')}
+                >
+                  {/* Team color check box (blue, or the coach's branding color) */}
+                  <span className={cn('flex h-4 w-4 shrink-0 items-center justify-center rounded border', on || viaGroup ? 'border-blue-600 bg-blue-600 text-white' : 'border-zinc-500')}>
+                    {(on || viaGroup) && <Check className="h-3 w-3" strokeWidth={3} />}
+                  </span>
                   <span className="flex-1 truncate text-white">{a.name}</span>
                   {viaGroup && <span className="text-[11px] text-zinc-500">in a picked group</span>}
-                </label>
+                </button>
               )
             })}
             {shown.length === 0 && <p className="px-3 py-3 text-xs text-zinc-500">No athletes.</p>}

@@ -126,6 +126,7 @@ html {
 .branded .text-blue-500 { color: var(--brand) !important; }
 .branded .fill-blue-500 { fill: var(--brand) !important; }
 .branded .file\:bg-blue-600::file-selector-button { background-color: var(--brand) !important; }
+.branded .accent-blue-600, .branded .accent-green-500 { accent-color: var(--brand) !important; }
 
 @layer utilities {
   .scrollbar-hide {
