@@ -16,8 +16,9 @@ export default async function CoachLeaderboardPage() {
 
   const admin = createAdminClient()
   // Assistant coaches only see the athletes they were given
-  const viewAs = await getViewAs(supabase)
-  const { isAssistant } = viewAs ? { isAssistant: false } : await getStaffInfo(supabase, user.id)
+  // (works for "View as" too: the database acts as the viewed coach)
+  const { data: asst, error: asstErr } = await supabase.rpc('is_assistant')
+  const isAssistant = asstErr ? (await getViewAs(supabase) ? false : (await getStaffInfo(supabase, user.id)).isAssistant) : asst === true
   const onlyIds = isAssistant
     ? ((await supabase.from('athletes').select('id').eq('coach_id', coach.id)).data ?? []).map((a: { id: string }) => a.id)
     : undefined

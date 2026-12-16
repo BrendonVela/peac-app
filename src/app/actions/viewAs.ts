@@ -46,3 +46,17 @@ export async function getActingCoachId(): Promise<string | null> {
   const { data } = await supabase.from('coaches').select('id').match(await coachMatch(supabase, user.id)).maybeSingle()
   return data?.id ?? null
 }
+
+/** Whose inbox the Messages page shows: the "viewed as" coach (read-only) or yourself */
+export async function getInboxUser(): Promise<{ userId: string | null; readOnly: boolean }> {
+  const supabase = createClient()
+  const { data: { user } } = await supabase.auth.getUser()
+  if (!user) return { userId: null, readOnly: false }
+  const { getViewAs } = await import('@/lib/acting')
+  const v = await getViewAs(supabase)
+  if (v?.kind === 'coach') {
+    const { data } = await supabase.from('coaches').select('user_id').eq('id', v.id).maybeSingle()
+    return { userId: (data?.user_id as string | null) ?? null, readOnly: true }
+  }
+  return { userId: user.id, readOnly: false }
+}

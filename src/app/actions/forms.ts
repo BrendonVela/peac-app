@@ -60,6 +60,11 @@ export async function saveForm(form: {
   if (!form.title.trim()) return { error: 'Give the form a title.' }
   const questions = clean(form.questions)
   if (questions.length === 0) return { error: 'Add at least one question.' }
+  // Assistants send forms only to the teams / athletes they were given
+  if (!(form.group_ids?.length) && !(form.athlete_ids?.length) && !form.group_id) {
+    const { data: asst } = await supabase.rpc('is_assistant')
+    if (asst === true) return { error: 'Pick which of your teams or athletes get this form (under "Who").' }
+  }
   const noText = questions.find(q => q.type === 'doc' && !String(q.text ?? '').trim())
   if (noText) return { error: `"${noText.label}" has no text.` }
   const empty = questions.find(q => (q.type === 'fields' || q.type === 'repeat') && !(q.fields ?? []).length)

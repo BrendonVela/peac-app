@@ -6,7 +6,7 @@ import { Plus, Trash2, ArrowUp, ArrowDown, ChevronDown } from 'lucide-react'
 import { Modal } from '@/components/ui/Modal'
 import { Button } from '@/components/ui/Button'
 import { saveForm } from '@/app/actions/forms'
-import { listGroups, listMyAthletes, type Group } from '@/app/actions/groups'
+import { listGroups, listMyAthletes, iAmAssistant, type Group } from '@/app/actions/groups'
 import { groupLabel } from '@/lib/groups'
 import { DocView } from '@/components/form/QuestionInput'
 import { docBlanks, TYPE_LABEL, FREQ_LABEL, hasOptions, publicFormUrl, type Question, type QuestionType, type FormRow, type SubField } from '@/lib/forms'
@@ -91,8 +91,10 @@ export function FormEditor({ form, trigger, draft, defaultOpen = false, onClosed
 
   useEffect(() => { if (open) listGroups().then(setGroups) }, [open])
   useEffect(() => { if (open) listMyAthletes().then(setRoster) }, [open])
+  const [assistant, setAssistant] = useState(false)
+  useEffect(() => { if (open) iAmAssistant().then(setAssistant) }, [open])
   const whoSummary = (() => {
-    if (!groupIds.length && !athleteIds.length) return 'All my athletes'
+    if (!groupIds.length && !athleteIds.length) return assistant ? 'Pick teams or athletes' : 'All my athletes'
     const names = [
       ...groupIds.map(id => groups.find(g => g.id === id)).filter((g): g is Group => !!g).map(g => groupLabel(g, groups)),
       ...athleteIds.map(id => roster.find(a => a.id === id)?.name).filter((n): n is string => !!n),
@@ -163,10 +165,14 @@ export function FormEditor({ form, trigger, draft, defaultOpen = false, onClosed
                 <>
                   <div className="fixed inset-0 z-10" onClick={() => setWhoOpen(false)} />
                   <div className="absolute left-0 right-0 top-full z-20 mt-1 max-h-80 overflow-y-auto rounded-lg border border-zinc-700 bg-zinc-900 p-1.5 shadow-xl">
+                    {assistant ? (
+                      <p className="px-2 py-1.5 text-xs text-zinc-400">Pick which of your teams or athletes get this form.</p>
+                    ) : (
                     <label className="flex items-center gap-2 rounded-md px-2 py-1.5 text-sm text-white hover:bg-zinc-800 cursor-pointer">
                       <input type="checkbox" checked={!groupIds.length && !athleteIds.length} onChange={() => { setGroupIds([]); setAthleteIds([]) }} className="accent-blue-600" />
                       All my athletes
                     </label>
+                    )}
                     {groups.length > 0 && <p className="px-2 pt-2 pb-1 text-[11px] uppercase tracking-wider text-zinc-500">Teams &amp; groups</p>}
                     {groups.map(g => (
                       <label key={g.id} className={cn('flex items-center gap-2 rounded-md px-2 py-1.5 text-sm text-zinc-200 hover:bg-zinc-800 cursor-pointer', g.parentId && 'pl-7')}>

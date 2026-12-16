@@ -5,6 +5,7 @@ import { Send, ChevronLeft, ShieldCheck, Megaphone, Trash2 } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { Card, CardContent, CardHeader } from '@/components/ui/Card'
 import { Button } from '@/components/ui/Button'
+import { getInboxUser } from '@/app/actions/viewAs'
 import { sendMessage, markMessagesRead, broadcastMessage, adminDeleteMessage, adminDeleteConversation, type BroadcastAudience } from '@/app/actions/messages'
 import { Modal } from '@/components/ui/Modal'
 import { MessageAttachment } from '@/components/MessageAttachment'
@@ -37,6 +38,7 @@ export default function CoachMessagesPage() {
   const [messages, setMessages] = useState<Message[]>([])
   const [text, setText] = useState('')
   const [myUserId, setMyUserId] = useState('')
+  const [readOnly, setReadOnly] = useState(false)
   const [sending, setSending] = useState(false)
   const bottomRef = useRef<HTMLDivElement>(null)
   const [isAdmin, setIsAdmin] = useState(false)
@@ -57,8 +59,12 @@ export default function CoachMessagesPage() {
     const supabase = createClient()
     supabase.auth.getUser().then(async ({ data: { user } }) => {
       if (!user) return
-      setMyUserId(user.id)
-      supabase.rpc('is_admin').then(({ data }) => setIsAdmin(data === true))
+      // "View as" a coach: show their inbox, read-only
+      const inbox = await getInboxUser()
+      const me = inbox.userId ?? user.id
+      setMyUserId(me)
+      setReadOnly(inbox.readOnly)
+      if (!inbox.readOnly) supabase.rpc('is_admin').then(({ data }) => setIsAdmin(data === true))
 
       const { data: teamId } = await supabase.rpc('get_my_coach_id')
       const coach = teamId ? { id: teamId as string } : null
@@ -94,7 +100,7 @@ export default function CoachMessagesPage() {
         const { data } = await supabase
           .from('messages')
           .select('*')
-          .or(`sender_id.in.(${ids.join(',')}),receiver_id.in.(${ids.join(',')})`)
+          .or(`and(sender_id.eq.${me},receiver_id.in.(${ids.join(',')})),and(receiver_id.eq.${me},sender_id.in.(${ids.join(',')}))`)
           .order('created_at', { ascending: false })
         msgs = (data ?? []) as Message[]
       }
@@ -346,6 +352,9 @@ export default function CoachMessagesPage() {
                 <div ref={bottomRef} />
               </div>
 
+              {readOnly ? (
+                <p className="px-4 py-3 border-t border-zinc-800 text-xs text-amber-300/90 shrink-0">You&apos;re viewing this coach&apos;s messages. Exit &quot;View as&quot; to send messages as yourself.</p>
+              ) : (
               <div className="relative px-4 py-3 border-t border-zinc-800 shrink-0">
                 <form onSubmit={handleSend} className="flex gap-2">
                   <VideoSendButton<Message> receiverId={selected.userId} onSent={m => {
@@ -363,6 +372,7 @@ export default function CoachMessagesPage() {
                   </Button>
                 </form>
               </div>
+              )}
             </>
           ) : (
             <CardContent className="flex-1 flex items-center justify-center text-sm text-zinc-500">

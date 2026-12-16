@@ -167,3 +167,10 @@ export async function listMyAthletes(): Promise<{ id: string; name: string }[]> 
   const { data } = await supabase.from('athletes').select('id, name').eq('coach_id', coachId).order('name')
   return (data ?? []) as { id: string; name: string }[]
 }
+
+/** Is the signed-in (or "viewed as") coach an assistant? */
+export async function iAmAssistant(): Promise<boolean> {
+  const supabase = createClient()
+  const { data } = await supabase.rpc('is_assistant')
+  return data === true
+}
