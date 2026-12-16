@@ -53,7 +53,7 @@ export function FillForm({ form, initial, athleteId, backHref = '/athlete/forms'
     for (let i = 0; i < form.questions.length; i++) {
       if (!alive()) return
       const q = form.questions[i]
-      if (!isAnswerable(q) || q.type === 'fields' || q.type === 'repeat') continue
+      if (!isAnswerable(q) || q.type === 'fields' || q.type === 'repeat' || q.type === 'doc') continue
       setActiveQ(i)
       document.getElementById(`fq-${q.id}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' })
       const how = q.type === 'scale' ? ' From 1 to 10.' : q.type === 'yesno' ? ' Yes or no.' : q.type === 'choice' ? ` Say ${(q.options ?? []).join(', or ')}.` : q.type === 'multi' ? ` Say any that apply: ${(q.options ?? []).join(', ')}.` : ''

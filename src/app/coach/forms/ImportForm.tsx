@@ -16,11 +16,13 @@ export function ImportForm() {
   const [pasteOpen, setPasteOpen] = useState(false)
   const [paste, setPaste] = useState('')
   const [dragging, setDragging] = useState(false)
+  const [asDoc, setAsDoc] = useState(false)
 
   async function readFile(f: File) {
     setBusy(true); setMsg('')
     const fd = new FormData()
     fd.append('file', f)
+    fd.append('mode', asDoc ? 'doc' : 'auto')
     try {
       const res = await parseFormFile(fd)
       if ('error' in res) setMsg(res.error)
@@ -69,6 +71,10 @@ export function ImportForm() {
           </button>
         </div>
       </div>
+      <label className="mt-3 flex items-start gap-2 text-xs text-zinc-300">
+        <input type="checkbox" checked={asDoc} onChange={e => setAsDoc(e.target.checked)} className="mt-0.5 accent-blue-600" />
+        <span>Keep it exactly as written (waivers, agreements, contracts). Lines like ______ become boxes to fill in. <span className="text-zinc-500">Waivers are usually spotted on their own.</span></span>
+      </label>
       {pasteOpen && (
         <div className="mt-3 space-y-2">
           <textarea

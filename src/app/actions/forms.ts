@@ -36,6 +36,7 @@ function clean(questions: Question[]): Question[] {
       ...(q.type === 'repeat' && q.addLabel?.trim() ? { addLabel: q.addLabel.trim().slice(0, 40) } : {}),
       ...(q.type === 'repeat' && q.gate?.trim() ? { gate: q.gate.trim().slice(0, 300) } : {}),
       ...(q.type === 'section' && q.sub ? { sub: true } : {}),
+      ...(q.type === 'doc' ? { text: String(q.text ?? '').slice(0, 120000) } : {}),
     }))
     .filter(q => q.label)
 }
@@ -59,6 +60,8 @@ export async function saveForm(form: {
   if (!form.title.trim()) return { error: 'Give the form a title.' }
   const questions = clean(form.questions)
   if (questions.length === 0) return { error: 'Add at least one question.' }
+  const noText = questions.find(q => q.type === 'doc' && !String(q.text ?? '').trim())
+  if (noText) return { error: `"${noText.label}" has no text.` }
   const empty = questions.find(q => (q.type === 'fields' || q.type === 'repeat') && !(q.fields ?? []).length)
   if (empty) return { error: `"${empty.label}" needs at least one box.` }
   const few = questions.find(q => hasOptions(q.type) && (q.options?.length ?? 0) < 2)

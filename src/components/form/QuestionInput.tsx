@@ -2,13 +2,67 @@
 
 // One question's answer box, used by the athlete form and the public link form.
 import { Plus, X } from 'lucide-react'
-import type { Question, SubField, RepeatAnswer } from '@/lib/forms'
+import { docBlanks, type Question, type SubField, type RepeatAnswer } from '@/lib/forms'
 import { cn } from '@/lib/utils'
 
 const OTHER = /^other\b/i
 
 /** A boxes-on-a-line question whose title just repeats its box labels (shown once, on the boxes) */
-export const sameAsBoxes = (q: Question) => q.type === 'fields' && q.label === (q.fields ?? []).map(f => f.label).join(' · ')
+export const sameAsBoxes = (q: Question) => q.type === 'doc' || (q.type === 'fields' && q.label === (q.fields ?? []).map(f => f.label).join(' · '))
+
+/** **bold** inside a run of text */
+function Bold({ text }: { text: string }) {
+  return <>{text.split(/(\*\*[^*]+\*\*)/).map((t, i) => (/^\*\*[^*]+\*\*$/.test(t) ? <strong key={i}>{t.slice(2, -2)}</strong> : <span key={i}>{t}</span>))}</>
+}
+
+/** A document (waiver, agreement) shown as written, on a white page, with fill-in boxes on the lines */
+export function DocView({ q, value, onChange }: { q: Question; value: unknown; onChange?: (v: unknown) => void }) {
+  const ans = (value && typeof value === 'object' ? value : {}) as Record<string, string>
+  const blanks = docBlanks(q.text)
+  let n = 0
+  const paras = String(q.text ?? '').replace(/\r/g, '').split(/\n\s*\n/).map(p => p.trim()).filter(Boolean)
+  return (
+    <div className="rounded-lg bg-white text-zinc-900 shadow-inner px-5 py-6 sm:px-10 sm:py-10 font-serif text-[15px] leading-relaxed space-y-4">
+      {paras.map((p, pi) => {
+        const heading = /^#\s+/.test(p)
+        const body = p.replace(/^#\s+/, '')
+        const parts = body.split(/(\[\[\*?[^\]]*\]\])/)
+        const content = parts.map((part, i) => {
+          if (!/^\[\[/.test(part)) {
+            return <span key={i} className="whitespace-pre-line"><Bold text={part} /></span>
+          }
+          const b = blanks[n++]
+          if (!b) return null
+          const v = ans[b.key] ?? ''
+          return (
+            <input
+              key={i}
+              type={b.kind === 'date' ? 'date' : 'text'}
+              value={v}
+              readOnly={!onChange}
+              onChange={e => onChange?.({ ...ans, [b.key]: e.target.value })}
+              placeholder={b.kind === 'date' ? undefined : b.label}
+              aria-label={b.label}
+              title={b.label + (b.required ? ' (required)' : '')}
+              className={cn(
+                'mx-1 inline-block align-baseline border-0 border-b-2 bg-amber-50 px-1.5 py-0.5 font-sans text-sm text-zinc-900 placeholder-zinc-400 focus:outline-none focus:bg-amber-100',
+                b.required ? 'border-blue-600' : 'border-zinc-400',
+                b.kind === 'sign' ? 'min-w-[14rem] italic' : b.kind === 'date' ? 'w-40' : 'min-w-[10rem]',
+                !v && b.required && 'bg-blue-50'
+              )}
+            />
+          )
+        })
+        return heading
+          ? <h3 key={pi} className={cn('font-bold', pi === 0 ? 'text-center text-lg leading-snug' : 'pt-2 text-base')}>{content}</h3>
+          : <p key={pi}>{content}</p>
+      })}
+      {blanks.some(b => b.required) && (
+        <p className="pt-2 font-sans text-xs text-zinc-500">Boxes underlined in blue are required. Type your full name to sign.</p>
+      )}
+    </div>
+  )
+}
 
 export function QuestionInput({ q, value, onChange, size = 'md' }: {
   q: Question
@@ -23,6 +77,7 @@ export function QuestionInput({ q, value, onChange, size = 'md' }: {
     on ? 'border-blue-500 bg-blue-600 text-white' : 'border-zinc-700 bg-zinc-800 text-zinc-300 hover:border-zinc-500')
 
   if (q.type === 'section') return null
+  if (q.type === 'doc') return <DocView q={q} value={value} onChange={onChange} />
 
   if (q.type === 'fields') {
     const o = (value && typeof value === 'object' ? value : {}) as Record<string, unknown>

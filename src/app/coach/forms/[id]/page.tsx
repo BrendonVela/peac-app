@@ -54,15 +54,15 @@ export default async function FormResponsesPage({ params, searchParams }: { para
   const summary = qs.map(q => {
     const vals = rows.map(r => ({ who: nameFor(r), v: r.answers?.[q.id] })).filter(x => x.v !== undefined && x.v !== null && x.v !== '' && !(Array.isArray(x.v) && x.v.length === 0))
     const counts = new Map<string, number>()
-    vals.forEach(({ v }) => (q.type === 'fields' || q.type === 'repeat' ? [] : Array.isArray(v) ? v : [formatAnswer(q, v)]).forEach(k => counts.set(String(k), (counts.get(String(k)) ?? 0) + 1)))
+    vals.forEach(({ v }) => (q.type === 'fields' || q.type === 'repeat' || q.type === 'doc' ? [] : Array.isArray(v) ? v : [formatAnswer(q, v)]).forEach(k => counts.set(String(k), (counts.get(String(k)) ?? 0) + 1)))
     const order = q.options?.length ? [...q.options, ...Array.from(counts.keys()).filter(k => !q.options!.includes(k))] : Array.from(counts.keys())
     const nums = vals.map(x => Number(x.v)).filter(n => !Number.isNaN(n))
     return {
       q,
       answered: vals.length,
-      tally: q.type === 'text' || q.type === 'date' || q.type === 'fields' || q.type === 'repeat' ? [] : order.filter(k => counts.has(k)).map(k => ({ label: k, n: counts.get(k)! })).sort((a, b) => (q.type === 'scale' || q.type === 'number' ? Number(a.label) - Number(b.label) : 0)),
+      tally: q.type === 'text' || q.type === 'date' || q.type === 'fields' || q.type === 'repeat' || q.type === 'doc' ? [] : order.filter(k => counts.has(k)).map(k => ({ label: k, n: counts.get(k)! })).sort((a, b) => (q.type === 'scale' || q.type === 'number' ? Number(a.label) - Number(b.label) : 0)),
       avg: (q.type === 'scale' || q.type === 'number') && nums.length ? nums.reduce((a, b) => a + b, 0) / nums.length : null,
-      texts: q.type === 'text' || q.type === 'date' ? vals.map(x => ({ who: x.who, text: String(x.v) })) : q.type === 'fields' || q.type === 'repeat' ? vals.map(x => ({ who: x.who, text: formatAnswer(q, x.v) })) : [],
+      texts: q.type === 'text' || q.type === 'date' ? vals.map(x => ({ who: x.who, text: String(x.v) })) : q.type === 'fields' || q.type === 'repeat' || q.type === 'doc' ? vals.map(x => ({ who: x.who, text: formatAnswer(q, x.v) })) : [],
     }
   })
 

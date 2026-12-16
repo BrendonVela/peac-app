@@ -5,7 +5,8 @@ import { todayISO, startOfWeek } from './schedule'
 // 'section' is a heading (no answer); 'date' is a date picker
 // 'fields' = several boxes on one line (Height ft + in, Weight + Reps)
 // 'repeat' = a list the athlete adds rows to (injuries, goal targets), optionally behind a Yes/No
-export type QuestionType = 'scale' | 'yesno' | 'text' | 'number' | 'choice' | 'multi' | 'date' | 'section' | 'fields' | 'repeat'
+// 'doc' = a whole document kept as written (a waiver), with fill-in blanks where the lines are
+export type QuestionType = 'scale' | 'yesno' | 'text' | 'number' | 'choice' | 'multi' | 'date' | 'section' | 'fields' | 'repeat' | 'doc'
 
 /** One box inside a 'fields' or 'repeat' question */
 export interface SubField {
@@ -37,6 +38,28 @@ export interface Question {
   gate?: string
   /** 'section': a smaller heading inside a section (not numbered) */
   sub?: boolean
+  /** 'doc': the document text. Paragraphs split by a blank line, "# " = heading, **bold**,
+   *  [[Label]] = fill-in box, [[*Label]] = required box */
+  text?: string
+}
+
+export interface DocBlank { key: string; label: string; required: boolean; kind: 'date' | 'sign' | 'text' }
+
+const BLANK_RE = /\[\[(\*?)([^\]]*)\]\]/g
+
+/** The fill-in boxes in a document, in order (b1, b2, …) */
+export function docBlanks(text: string | undefined): DocBlank[] {
+  const out: DocBlank[] = []
+  for (const m of Array.from(String(text ?? '').matchAll(BLANK_RE))) {
+    const label = m[2].trim() || `Blank ${out.length + 1}`
+    out.push({
+      key: `b${out.length + 1}`,
+      label,
+      required: m[1] === '*',
+      kind: /\b(date|birth|dob)\b/i.test(label) ? 'date' : /signature|^by$/i.test(label) ? 'sign' : 'text',
+    })
+  }
+  return out
 }
 
 /** Section number for a heading (sub-headings aren't numbered) */
@@ -84,6 +107,7 @@ export const TYPE_LABEL: Record<QuestionType, string> = {
   section: 'Section heading',
   fields: 'Boxes on one line',
   repeat: 'List (add rows)',
+  doc: 'Document (waiver) with blanks',
 }
 
 /** Questions that take an answer (section headings don't) */
@@ -97,6 +121,10 @@ export function isBlank(v: unknown): boolean {
 /** Is this question answered well enough to submit? (handles the boxes-on-a-line and list types) */
 export function isMissing(q: Question, v: unknown): boolean {
   if (q.type === 'section') return false
+  if (q.type === 'doc') {
+    const o = (v && typeof v === 'object' ? v : {}) as Record<string, unknown>
+    return docBlanks(q.text).some(b => b.required && isBlank(o[b.key]))
+  }
   if (q.type === 'fields') {
     const o = (v && typeof v === 'object' ? v : {}) as Record<string, unknown>
     const req = (q.fields ?? []).filter(f => f.required)
@@ -124,6 +152,11 @@ export function currentPeriod(freq: FormRow['frequency']): string {
 }
 
 export function formatAnswer(q: Question, v: unknown): string {
+  if (q.type === 'doc') {
+    const o = (v && typeof v === 'object' ? v : {}) as Record<string, unknown>
+    const parts = docBlanks(q.text).filter(b => !isBlank(o[b.key])).map(b => `${b.label}: ${o[b.key]}`)
+    return parts.length ? parts.join(' · ') : '—'
+  }
   if (q.type === 'fields') {
     const o = (v && typeof v === 'object' ? v : {}) as Record<string, unknown>
     const parts = (q.fields ?? []).map(f => [f.label, fmtSub(f, o[f.key])]).filter(([, t]) => t).map(([l, t]) => `${l}: ${t}`)

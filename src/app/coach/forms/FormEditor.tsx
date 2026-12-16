@@ -8,7 +8,8 @@ import { Button } from '@/components/ui/Button'
 import { saveForm } from '@/app/actions/forms'
 import { listGroups, listMyAthletes, type Group } from '@/app/actions/groups'
 import { groupLabel } from '@/lib/groups'
-import { TYPE_LABEL, FREQ_LABEL, hasOptions, publicFormUrl, type Question, type QuestionType, type FormRow, type SubField } from '@/lib/forms'
+import { DocView } from '@/components/form/QuestionInput'
+import { docBlanks, TYPE_LABEL, FREQ_LABEL, hasOptions, publicFormUrl, type Question, type QuestionType, type FormRow, type SubField } from '@/lib/forms'
 import type { FormDraft } from '@/lib/formParse'
 import { cn } from '@/lib/utils'
 
@@ -75,6 +76,7 @@ export function FormEditor({ form, trigger, draft, defaultOpen = false, onClosed
   const [groupIds, setGroupIds] = useState<string[]>(form?.group_ids?.length ? form.group_ids : form?.group_id ? [form.group_id] : [])
   const [athleteIds, setAthleteIds] = useState<string[]>(form?.athlete_ids ?? [])
   const [whoOpen, setWhoOpen] = useState(false)
+  const [preview, setPreview] = useState<string | null>(null)
   const [whoSearch, setWhoSearch] = useState('')
   const [roster, setRoster] = useState<{ id: string; name: string }[]>([])
   const [active, setActive] = useState(form?.active ?? true)
@@ -130,7 +132,9 @@ export function FormEditor({ form, trigger, draft, defaultOpen = false, onClosed
         <div className="space-y-4">
           {draft && (
             <p className="rounded-lg border border-blue-500/30 bg-blue-500/10 px-3 py-2 text-xs text-blue-100">
-              We read {draft.questions.filter(q => q.type !== 'section').length} questions in {draft.questions.filter(q => q.type === 'section').length} sections from your file. Check each one (wording, answer type, options), then tap <b>Save form</b>.
+              {draft.questions.some(q => q.type === 'doc')
+                ? <>We kept your document as written, with {draft.questions.filter(q => q.type === 'doc').reduce((n, q) => n + docBlanks(q.text).length, 0)} boxes to fill in where the lines were. Tap <b>Preview</b> to see it the way athletes will, then tap <b>Save form</b>.</>
+                : <>We read {draft.questions.filter(q => q.type !== 'section').length} questions in {draft.questions.filter(q => q.type === 'section').length} sections from your file. Check each one (wording, answer type, options), then tap <b>Save form</b>.</>}
             </p>
           )}
           {!form && !draft && (
@@ -195,10 +199,10 @@ export function FormEditor({ form, trigger, draft, defaultOpen = false, onClosed
                   <input value={q.label} onChange={e => update(i, { label: e.target.value })} placeholder={q.type === 'section' ? 'Section heading' : 'Question'} className={cn(inputCls, q.type === 'section' && 'font-semibold uppercase')} />
                 </div>
                 <div className="flex flex-wrap items-center gap-2 pl-7">
-                  <select value={q.type} onChange={e => { const t = e.target.value as QuestionType; update(i, { type: t, options: hasOptions(t) ? (q.options?.length ? q.options : ['', '']) : undefined, fields: t === 'fields' || t === 'repeat' ? (q.fields?.length ? q.fields : [{ key: 'f1', label: '', type: 'text' }]) : undefined }) }} className="bg-zinc-800 border border-zinc-700 rounded-md px-2 py-1.5 text-xs text-white">
+                  <select value={q.type} onChange={e => { const t = e.target.value as QuestionType; update(i, { type: t, options: hasOptions(t) ? (q.options?.length ? q.options : ['', '']) : undefined, fields: t === 'fields' || t === 'repeat' ? (q.fields?.length ? q.fields : [{ key: 'f1', label: '', type: 'text' }]) : undefined, text: t === 'doc' ? (q.text ?? '') : undefined }) }} className="bg-zinc-800 border border-zinc-700 rounded-md px-2 py-1.5 text-xs text-white">
                     {Object.entries(TYPE_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
                   </select>
-                  {q.type !== 'section' && (
+                  {q.type !== 'section' && q.type !== 'doc' && (
                     <label className="flex items-center gap-1.5 text-xs text-zinc-400">
                       <input type="checkbox" checked={!!q.required} onChange={e => update(i, { required: e.target.checked })} className="accent-blue-600" /> Required
                     </label>
@@ -219,6 +223,29 @@ export function FormEditor({ form, trigger, draft, defaultOpen = false, onClosed
                 {(q.type === 'section' || q.help) && (
                   <div className="pl-7">
                     <input value={q.help ?? ''} onChange={e => update(i, { help: e.target.value })} placeholder="Small text under it (optional)" className={cn(inputCls, 'py-1.5 text-xs')} />
+                  </div>
+                )}
+                {q.type === 'doc' && (
+                  <div className="pl-9 space-y-2">
+                    <div className="flex flex-wrap items-center gap-3 text-xs">
+                      <span className="text-zinc-400">{docBlanks(q.text).length} boxes to fill in · {docBlanks(q.text).filter(b => b.required).length} required</span>
+                      <button type="button" onClick={() => setPreview(p => (p === q.id ? null : q.id))} className="text-blue-400 hover:text-blue-300">{preview === q.id ? 'Edit text' : 'Preview'}</button>
+                    </div>
+                    {preview === q.id ? (
+                      <div className="max-h-[32rem] overflow-y-auto rounded-lg"><DocView q={q} value={{}} /></div>
+                    ) : (
+                      <>
+                        <textarea
+                          value={q.text ?? ''}
+                          onChange={e => update(i, { text: e.target.value })}
+                          rows={14}
+                          className="w-full rounded-lg border border-zinc-700 bg-zinc-800 px-3 py-2 font-mono text-xs leading-relaxed text-white"
+                        />
+                        <p className="text-[11px] text-zinc-500">
+                          Blank line = new paragraph · <code># </code> at the start = heading · <code>**bold**</code> · <code>[[Phone]]</code> = box to fill in · <code>[[*Participant Signature]]</code> = required box. Boxes with &quot;date&quot; in the name get a date picker.
+                        </p>
+                      </>
+                    )}
                   </div>
                 )}
                 {(q.type === 'fields' || q.type === 'repeat') && (

@@ -3,6 +3,7 @@
 import { createClient } from '@/lib/supabase/server'
 import { parseFormText, type FormDraft } from '@/lib/formParse'
 import { pdfToLines } from '@/lib/pdfLines'
+import { htmlToDocText, linesToDocText, looksLikeDocument, docDraft } from '@/lib/docImport'
 import { parsePdfFormLayout } from '@/lib/pdfForm'
 import { parseHtmlForm } from '@/lib/htmlForm'
 import type { QuestionType } from '@/lib/forms'
@@ -31,7 +32,7 @@ function htmlToText(html: string): string {
 function finish(d: FormDraft, name: string): Result {
   const fallback = name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim() || 'Imported form'
   const questions = d.questions
-    .filter(q => q.label && (TYPES.includes(q.type) || ((q.type === 'fields' || q.type === 'repeat') && !!q.fields?.length)))
+    .filter(q => q.label && (TYPES.includes(q.type) || ((q.type === 'fields' || q.type === 'repeat') && !!q.fields?.length) || (q.type === 'doc' && !!q.text)))
     // PEAC already knows athletes' names and emails, and the public link asks for them
     .filter(q => !/^(your |full |first |athlete'?s? )?(name|e-?mail( address)?)$/i.test(q.label.trim()))
     .map(q => ({ ...q, label: q.label.slice(0, 300), options: q.options?.filter(Boolean).slice(0, 40) }))
@@ -98,10 +99,16 @@ export async function parseFormFile(formData: FormData): Promise<Result> {
   const name = file.name || 'form'
   const type = file.type || ''
   const buf = Buffer.from(await file.arrayBuffer())
+  // 'doc' = keep it exactly as written (waivers, agreements); 'auto' = we decide
+  const mode = String(formData.get('mode') ?? 'auto')
+  const fallbackTitle = name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim()
 
   try {
     // PDF
     if (type === 'application/pdf' || /\.pdf$/i.test(name)) {
+      const lines = await pdfToLines(new Uint8Array(buf))
+      const asDoc = linesToDocText(lines)
+      if (mode === 'doc' || (mode === 'auto' && looksLikeDocument(asDoc.text))) return finish(docDraft(asDoc, fallbackTitle), name)
       // Laid-out forms (labels, boxes, check boxes, tables): read by position, keeping the sections
       try {
         const laid = await parsePdfFormLayout(new Uint8Array(buf))
@@ -121,6 +128,10 @@ export async function parseFormFile(formData: FormData): Promise<Result> {
     if (/\.docx$/i.test(name) || type.includes('wordprocessingml')) {
       const mammoth = await import('mammoth')
       const { value } = await mammoth.extractRawText({ buffer: buf })
+      if (mode === 'doc' || (mode === 'auto' && looksLikeDocument(value))) {
+        const { value: html } = await mammoth.convertToHtml({ buffer: buf })
+        return finish(docDraft(htmlToDocText(html), fallbackTitle), name)
+      }
       return finish(parseFormText(value), name)
     }
     // Excel / CSV: one question per row (column A = question, other columns = options)
