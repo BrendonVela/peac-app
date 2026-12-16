@@ -18,6 +18,8 @@ export async function startViewAs(kind: 'coach' | 'athlete', id: string) {
     .single()
   if (!person) return { error: 'Not found' }
 
+  // The database acts as this coach too, so an assistant's limits show exactly as they see them
+  await supabase.rpc('set_view_as', { p_coach: kind === 'coach' ? person.id : null })
   cookies().set(VIEW_AS_COOKIE, JSON.stringify({ kind, id: person.id, name: person.name }), {
     httpOnly: true,
     sameSite: 'lax',
@@ -30,6 +32,7 @@ export async function startViewAs(kind: 'coach' | 'athlete', id: string) {
 
 /** Back to the admin's own account */
 export async function stopViewAs() {
+  await createClient().rpc('set_view_as', { p_coach: null })
   cookies().delete(VIEW_AS_COOKIE)
   redirect('/coach/admin')
 }

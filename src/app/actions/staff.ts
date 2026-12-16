@@ -85,3 +85,16 @@ export async function switchTeam(headCoachId: string) {
   revalidatePath('/', 'layout')
   return { ok: true }
 }
+
+/** Head coach: how many weeks of a program this assistant can see (null = every week) */
+export async function setStaffProgramWeeks(staffCoachId: string, programId: string, weeks: number | null) {
+  const supabase = createClient()
+  const { error } = await supabase
+    .from('staff_access')
+    .update({ visible_weeks: weeks && weeks > 0 ? Math.round(weeks) : null })
+    .eq('staff_coach_id', staffCoachId)
+    .eq('program_id', programId)
+  if (error) return { error: /visible_weeks/.test(error.message) ? 'Run staff_view.sql in Supabase first.' : error.message }
+  revalidatePath('/coach/staff')
+  return { ok: true }
+}

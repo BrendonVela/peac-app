@@ -42,7 +42,11 @@ export async function getViewAs(supabase: any): Promise<ViewAs | null> {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function coachMatch(supabase: any, userId: string): Promise<Record<string, string>> {
   const v = await getViewAs(supabase)
-  if (v?.kind === 'coach') return { id: v.id }
+  if (v?.kind === 'coach') {
+    // Viewing as an assistant: they work on their head coach's team
+    const { data } = await supabase.from('coaches').select('head_coach_id').eq('id', v.id).maybeSingle()
+    return { id: data?.head_coach_id ?? v.id }
+  }
   // Assistant coaches work on their head coach's team
   const teamId = await teamCoachIdCached(supabase)
   return teamId ? { id: teamId } : { user_id: userId }

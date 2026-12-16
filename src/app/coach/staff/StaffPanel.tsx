@@ -5,11 +5,11 @@ import { useRouter } from 'next/navigation'
 import { UserPlus, Copy, Check, Trash2, UserMinus, ChevronDown, ChevronUp, Search } from 'lucide-react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/Card'
 import { Button } from '@/components/ui/Button'
-import { createStaffInvite, deleteStaffInvite, removeStaff, setStaffAccess, type AccessKind } from '@/app/actions/staff'
+import { createStaffInvite, deleteStaffInvite, removeStaff, setStaffAccess, setStaffProgramWeeks, type AccessKind } from '@/app/actions/staff'
 import { APP_TIMEZONE } from '@/lib/schedule'
 
-type Item = { id: string; name: string; template?: boolean }
-type AccessRow = { staff_coach_id: string; athlete_id: string | null; group_id: string | null; program_id: string | null }
+type Item = { id: string; name: string; template?: boolean; sub?: boolean; weeks?: number }
+type AccessRow = { staff_coach_id: string; athlete_id: string | null; group_id: string | null; program_id: string | null; visible_weeks?: number | null }
 
 export function StaffPanel({ staff, invites, canInvite = true, athletes, groups, programs, access }: {
   staff: { id: string; name: string; created_at: string }[]
@@ -124,6 +124,15 @@ function StaffRow({ staff, canRemove, athletes, groups, programs, access }: {
     return m
   })
   const count = (k: AccessKind) => Array.from(on).filter(x => x.startsWith(k + ':')).length
+  const [weeks, setWeeks] = useState<Record<string, number | null>>(() => Object.fromEntries(access.filter(a => a.program_id).map(a => [a.program_id!, a.visible_weeks ?? null])))
+  async function saveWeeks(programId: string, n: number | null) {
+    setError('')
+    const before = weeks[programId] ?? null
+    setWeeks(w => ({ ...w, [programId]: n }))
+    const res = await setStaffProgramWeeks(staff.id, programId, n)
+    if ('error' in res && res.error) { setError(res.error); setWeeks(w => ({ ...w, [programId]: before })) }
+  }
+  const namesOn = (k: AccessKind, items: Item[]) => items.filter(i => on.has(k + ':' + i.id)).map(i => i.name)
 
   async function toggle(kind: AccessKind, id: string) {
     const key = kind + ':' + id
@@ -155,6 +164,11 @@ function StaffRow({ staff, canRemove, athletes, groups, programs, access }: {
         <span className="flex-1 min-w-0">
           <span className="block text-sm text-white">{staff.name}</span>
           <span className="block text-xs text-zinc-500">{summary}</span>
+          {summary !== 'Sees nothing yet' && (
+            <span className="block text-[11px] text-zinc-500 truncate">
+              {[...namesOn('group', groups), ...namesOn('athlete', athletes), ...namesOn('program', programs).map(n => n)].join(', ')}
+            </span>
+          )}
         </span>
         <button onClick={() => setOpen(o => !o)} className="flex items-center gap-1 text-xs text-blue-400">
           Access {open ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
@@ -180,9 +194,9 @@ function StaffRow({ staff, canRemove, athletes, groups, programs, access }: {
             ))}
           </div>
           <p className="text-xs text-zinc-500">
-            {tab === 'group' && 'They see everyone on the team (including athletes you add later) and those athletes’ programs.'}
+            {tab === 'group' && 'They see everyone on the team or sub-group (including athletes you add later) and those athletes’ programs.'}
             {tab === 'athlete' && 'They see these athletes, plus their programs, logs and check-ins.'}
-            {tab === 'program' && 'They can see and edit these programs. Programs they make themselves always show for them.'}
+            {tab === 'program' && 'They can see and edit these programs. Use the drop-down to only show the first few weeks. Programs they make themselves always show for them.'}
           </p>
           {list.length > 8 && (
             <div className="relative">
@@ -197,13 +211,33 @@ function StaffRow({ staff, canRemove, athletes, groups, programs, access }: {
                 {list.length === 0 ? `No ${tab === 'group' ? 'teams' : tab + 's'} yet.` : 'No matches.'}
               </p>
             )}
-            {shown.map(i => (
-              <label key={i.id} className="flex items-center gap-3 py-2 cursor-pointer">
-                <input type="checkbox" checked={on.has(tab + ':' + i.id)} onChange={() => toggle(tab, i.id)} className="w-4 h-4 accent-green-500" />
-                <span className="flex-1 text-sm text-white truncate">{i.name}</span>
-                {i.template && <span className="text-[10px] uppercase tracking-wide text-zinc-500">Template</span>}
-              </label>
-            ))}
+            {shown.map(i => {
+              const checked = on.has(tab + ':' + i.id)
+              return (
+                <div key={i.id} className={`flex flex-wrap items-center gap-3 py-2 ${tab === 'group' && i.sub ? 'pl-7' : ''}`}>
+                  <label className="flex flex-1 min-w-0 items-center gap-3 cursor-pointer">
+                    <input type="checkbox" checked={checked} onChange={() => toggle(tab, i.id)} className="w-4 h-4 accent-green-500" />
+                    <span className={`flex-1 truncate ${tab === 'group' && i.sub ? 'text-sm text-zinc-300' : 'text-sm text-white'}`}>
+                      {tab === 'group' && i.sub && <span className="text-zinc-600">↳ </span>}{i.name}
+                    </span>
+                    {i.template && <span className="text-[10px] uppercase tracking-wide text-zinc-500">Template</span>}
+                  </label>
+                  {tab === 'program' && checked && (i.weeks ?? 0) > 1 && (
+                    <select
+                      value={weeks[i.id] ?? ''}
+                      onChange={e => saveWeeks(i.id, e.target.value ? Number(e.target.value) : null)}
+                      className="bg-zinc-800 border border-zinc-700 rounded-md px-2 py-1 text-xs text-white"
+                      aria-label={`Weeks ${staff.name} can see of ${i.name}`}
+                    >
+                      <option value="">Sees all {i.weeks} weeks</option>
+                      {Array.from({ length: (i.weeks ?? 1) - 1 }, (_, k) => k + 1).map(n => (
+                        <option key={n} value={n}>Sees weeks 1–{n}</option>
+                      ))}
+                    </select>
+                  )}
+                </div>
+              )
+            })}
           </div>
           {error && <p className="text-sm text-red-400">{error}</p>}
         </div>

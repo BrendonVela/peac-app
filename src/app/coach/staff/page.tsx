@@ -38,13 +38,29 @@ export default async function StaffPage() {
       ? Promise.resolve({ data: [] })
       : supabase.from('coach_invites').select('code, note, expires_at, used_at').eq('head_coach_id', headId ?? '').order('created_at', { ascending: false }),
     supabase.from('athletes').select('id, name').eq('coach_id', headId ?? '').order('name'),
-    supabase.from('athlete_groups').select('id, name').eq('coach_id', headId ?? '').order('name'),
+    (async () => {
+      const r = await supabase.from('athlete_groups').select('id, name, parent_id').eq('coach_id', headId ?? '').order('name')
+      return r.error ? supabase.from('athlete_groups').select('id, name').eq('coach_id', headId ?? '').order('name') : r
+    })(),
     supabase.from('programs').select('id, title, is_template').eq('coach_id', headId ?? '').order('title'),
   ])
   const staffIds = (staff ?? []).map((s: { id: string }) => s.id)
-  const { data: access } = staffIds.length
-    ? await supabase.from('staff_access').select('staff_coach_id, athlete_id, group_id, program_id').in('staff_coach_id', staffIds)
-    : { data: [] }
+  let { data: access } = staffIds.length
+    ? await supabase.from('staff_access').select('staff_coach_id, athlete_id, group_id, program_id, visible_weeks').in('staff_coach_id', staffIds)
+    : { data: [] as any[] } // eslint-disable-line @typescript-eslint/no-explicit-any
+  if (!access && staffIds.length) ({ data: access } = await supabase.from('staff_access').select('staff_coach_id, athlete_id, group_id, program_id').in('staff_coach_id', staffIds))
+  // How many weeks each program has (for the "can see weeks" picker)
+  const progIds = (programs ?? []).map((p: { id: string }) => p.id)
+  const { data: blockRows } = progIds.length
+    ? await supabase.from('training_blocks').select('program_id, week_number').in('program_id', progIds)
+    : { data: [] as { program_id: string; week_number: number }[] }
+  const weeksOf: Record<string, number> = {}
+  ;(blockRows ?? []).forEach((b: { program_id: string; week_number: number | null }) => { weeksOf[b.program_id] = Math.max(weeksOf[b.program_id] ?? 0, Number(b.week_number) || 1) })
+  // Teams in name order, each followed by its sub-groups
+  type G = { id: string; name: string; parent_id?: string | null }
+  const gl = (groups ?? []) as G[]
+  const orderedGroups = gl.filter(g => !g.parent_id || !gl.some(p => p.id === g.parent_id))
+    .flatMap(t => [{ id: t.id, name: t.name }, ...gl.filter(g => g.parent_id === t.id).map(g => ({ id: g.id, name: g.name, sub: true }))])
 
   return (
     <div className="space-y-6 max-w-2xl">
@@ -59,9 +75,9 @@ export default async function StaffPage() {
         invites={(invites ?? []) as { code: string; note: string | null; expires_at: string; used_at: string | null }[]}
         canInvite={!viewAs}
         athletes={(athletes ?? []) as { id: string; name: string }[]}
-        groups={(groups ?? []) as { id: string; name: string }[]}
-        programs={((programs ?? []) as { id: string; title: string; is_template: boolean | null }[]).map(p => ({ id: p.id, name: p.title, template: !!p.is_template }))}
-        access={(access ?? []) as { staff_coach_id: string; athlete_id: string | null; group_id: string | null; program_id: string | null }[]}
+        groups={orderedGroups}
+        programs={((programs ?? []) as { id: string; title: string; is_template: boolean | null }[]).map(p => ({ id: p.id, name: p.title, template: !!p.is_template, weeks: weeksOf[p.id] ?? 0 }))}
+        access={(access ?? []) as { staff_coach_id: string; athlete_id: string | null; group_id: string | null; program_id: string | null; visible_weeks?: number | null }[]}
       />
     </div>
   )

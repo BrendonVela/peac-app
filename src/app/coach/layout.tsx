@@ -17,6 +17,8 @@ export default async function CoachLayout({ children }: { children: React.ReactN
 
   const { data: isAdmin } = await supabase.rpc('is_admin')
   const viewAs = await getViewAs(supabase)
+  // Not viewing as anyone (cookie gone or expired): make sure the database isn't still acting as someone
+  if (isAdmin === true && !viewAs) await supabase.rpc('set_view_as', { p_coach: null })
   // An admin viewing as an athlete belongs on the athlete side
   if (viewAs?.kind === 'athlete') redirect('/athlete/dashboard')
 
