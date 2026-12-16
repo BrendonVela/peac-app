@@ -3,6 +3,7 @@ import { createClient } from '@/lib/supabase/server'
 import { coachMatch } from '@/lib/acting'
 import { formatAnswer, FREQ_LABEL, isAnswerable, type FormRow } from '@/lib/forms'
 import { PrintBar } from './PrintBar'
+import { DocView } from '@/components/form/QuestionInput'
 
 export const dynamic = 'force-dynamic'
 
@@ -60,8 +61,11 @@ export default async function PrintFormResponses({ params, searchParams }: { par
                 <b>{nameFor(r)}</b>{r.email ? ` (${r.email})` : ''} · Submitted {new Date(r.submitted_at).toLocaleString('en-US', { timeZone: 'America/Los_Angeles', dateStyle: 'medium', timeStyle: 'short' })}
               </p>
             </header>
+            {qs.filter(qq => qq.type === 'doc').map(qq => (
+              <DocView key={qq.id} q={qq} value={r.answers?.[qq.id]} flat />
+            ))}
             <ol className="space-y-3">
-              {qs.map((qq, i) => (
+              {qs.filter(qq => qq.type !== 'doc').map((qq, i) => (
                 <li key={qq.id} className="break-inside-avoid border-b border-zinc-200 pb-2">
                   <p className="text-sm font-semibold">{i + 1}. {qq.label}</p>
                   <p className="mt-0.5 text-sm text-zinc-800 whitespace-pre-wrap">{formatAnswer(qq, r.answers?.[qq.id])}</p>

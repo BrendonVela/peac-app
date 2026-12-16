@@ -8,6 +8,7 @@ import { FREQ_LABEL, formatAnswer, isAnswerable, type FormRow } from '@/lib/form
 import { ExportCsvButton, ExportExcelButton } from './ExportCsvButton'
 import { cn, initials } from '@/lib/utils'
 import { FormPreview } from './FormPreview'
+import { DocView } from '@/components/form/QuestionInput'
 
 export const dynamic = 'force-dynamic'
 
@@ -121,8 +122,12 @@ export default async function FormResponsesPage({ params, searchParams }: { para
                 <span className="text-xs text-zinc-500 group-open:hidden">Show</span>
                 <span className="hidden text-xs text-zinc-500 group-open:inline">Hide</span>
               </summary>
-              <dl className="grid gap-x-6 border-t border-line px-5 py-4 sm:grid-cols-2">
-                {qs.map((q, k) => {
+              {qs.filter(q => q.type === 'doc').map(q => (
+                <div key={q.id} className="border-t border-line px-3 py-3 sm:px-5 sm:py-4"><DocView q={q} value={r.answers?.[q.id]} /></div>
+              ))}
+              {qs.some(q => q.type !== 'doc') && <dl className="grid gap-x-6 border-t border-line px-5 py-4 sm:grid-cols-2">
+                {qs.filter(q => q.type !== 'doc').map((q) => {
+                  const k = qs.indexOf(q)
                   const v = r.answers?.[q.id]
                   return (
                     <div key={q.id} className="border-b border-line/60 py-2.5 last:border-0 sm:[&:nth-last-child(2)]:border-0">
@@ -131,7 +136,7 @@ export default async function FormResponsesPage({ params, searchParams }: { para
                     </div>
                   )
                 })}
-              </dl>
+              </dl>}
             </details>
           ))}
         </div>

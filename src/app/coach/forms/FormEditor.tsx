@@ -232,7 +232,7 @@ export function FormEditor({ form, trigger, draft, defaultOpen = false, onClosed
                       <button type="button" onClick={() => setPreview(p => (p === q.id ? null : q.id))} className="text-blue-400 hover:text-blue-300">{preview === q.id ? 'Edit text' : 'Preview'}</button>
                     </div>
                     {preview === q.id ? (
-                      <div className="max-h-[32rem] overflow-y-auto rounded-lg"><DocView q={q} value={{}} /></div>
+                      <div className="max-h-[32rem] overflow-y-auto rounded-lg"><DocView q={q} value={{}} preview /></div>
                     ) : (
                       <>
                         <textarea

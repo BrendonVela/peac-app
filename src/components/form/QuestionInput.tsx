@@ -16,13 +16,17 @@ function Bold({ text }: { text: string }) {
 }
 
 /** A document (waiver, agreement) shown as written, on a white page, with fill-in boxes on the lines */
-export function DocView({ q, value, onChange }: { q: Question; value: unknown; onChange?: (v: unknown) => void }) {
+/** With onChange: boxes to type in. Without (results, PDF): the filled-in copy, answers written on the lines.
+ *  flat = no page card around it (for the printed PDF, which is already a white page) */
+export function DocView({ q, value, onChange, flat = false, preview = false }: { q: Question; value: unknown; onChange?: (v: unknown) => void; flat?: boolean; preview?: boolean }) {
+  const filled = !onChange && !preview
+  const showDate = (v: string) => (/^\d{4}-\d{2}-\d{2}$/.test(v) ? `${v.slice(5, 7)}/${v.slice(8, 10)}/${v.slice(0, 4)}` : v)
   const ans = (value && typeof value === 'object' ? value : {}) as Record<string, string>
   const blanks = docBlanks(q.text)
   let n = 0
   const paras = String(q.text ?? '').replace(/\r/g, '').split(/\n\s*\n/).map(p => p.trim()).filter(Boolean)
   return (
-    <div className="rounded-lg bg-white text-zinc-900 shadow-inner px-5 py-6 sm:px-10 sm:py-10 font-serif text-[15px] leading-relaxed space-y-4">
+    <div className={cn('bg-white text-zinc-900 font-serif text-[15px] leading-relaxed space-y-4', !flat && 'rounded-lg shadow-inner px-5 py-6 sm:px-10 sm:py-10')}>
       {paras.map((p, pi) => {
         const heading = /^#\s+/.test(p)
         const body = p.replace(/^#\s+/, '')
@@ -34,6 +38,13 @@ export function DocView({ q, value, onChange }: { q: Question; value: unknown; o
           const b = blanks[n++]
           if (!b) return null
           const v = ans[b.key] ?? ''
+          if (filled) {
+            return (
+              <span key={i} title={b.label} className={cn('mx-1 inline-block min-w-[8rem] border-b border-zinc-800 px-1 text-center font-sans text-sm', b.kind === 'sign' && v && 'font-serif italic text-base', !v && 'text-transparent')}>
+                {v ? (b.kind === 'date' ? showDate(String(v)) : String(v)) : '\u00a0'}
+              </span>
+            )
+          }
           return (
             <input
               key={i}
@@ -57,7 +68,7 @@ export function DocView({ q, value, onChange }: { q: Question; value: unknown; o
           ? <h3 key={pi} className={cn('font-bold', pi === 0 ? 'text-center text-lg leading-snug' : 'pt-2 text-base')}>{content}</h3>
           : <p key={pi}>{content}</p>
       })}
-      {blanks.some(b => b.required) && (
+      {!filled && blanks.some(b => b.required) && (
         <p className="pt-2 font-sans text-xs text-zinc-500">Boxes underlined in blue are required. Type your full name to sign.</p>
       )}
     </div>
