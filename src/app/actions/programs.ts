@@ -271,3 +271,19 @@ export async function unclaimAthlete(athleteId: string) {
   revalidatePath('/coach/athletes')
   return { success: true }
 }
+/** Rename a program (and change its short description) */
+export async function renameProgram(programId: string, title: string, description: string) {
+  const t = title.trim()
+  if (!t) return { error: 'Give the program a name.' }
+  const supabase = createClient()
+  const { data, error } = await supabase
+    .from('programs')
+    .update({ title: t.slice(0, 200), description: description.trim().slice(0, 500) || null })
+    .eq('id', programId)
+    .select('id')
+  if (error) return { error: error.message }
+  if (!data?.length) return { error: "You can't rename this program." }
+  revalidatePath(`/coach/programs/${programId}`)
+  revalidatePath('/coach/programs')
+  return { ok: true }
+}

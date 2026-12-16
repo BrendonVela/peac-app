@@ -7,6 +7,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/Card'
 import { Badge } from '@/components/ui/Badge'
 import { deleteProgram } from '@/app/actions/programs'
 import { AssignProgramForm } from './AssignProgramForm'
+import { RenameProgram } from './RenameProgram'
 import { ProgramTools } from './ProgramTools'
 import { EditExerciseButton } from './EditExerciseButton'
 import { SaveAsTemplateButton, UseTemplateButton, TemplateOwnerButtons } from '../TemplateButtons'
@@ -76,11 +77,8 @@ export default async function ProgramDetailPage({ params, searchParams }: { para
         <Link href="/coach/programs" className="text-zinc-400 hover:text-white">
           <ArrowLeft className="w-5 h-5" />
         </Link>
-        <div className="flex-1">
-          <h1 className="text-2xl font-bold">{program.title}</h1>
-          {program.description && (
-            <p className="text-sm text-zinc-400 mt-1">{program.description}</p>
-          )}
+        <div className="flex-1 min-w-0">
+          <RenameProgram programId={params.id} title={program.title} description={program.description ?? null} canEdit={ownsProgram} />
         </div>
         {ownsProgram && <form action={deleteProgram.bind(null, params.id) as unknown as (formData: FormData) => void}>
           <button type="submit" className="text-zinc-600 hover:text-red-400 transition-colors p-1" title="Delete program">
