@@ -8,6 +8,7 @@ import { Card, CardContent } from '@/components/ui/Card'
 import { Button } from '@/components/ui/Button'
 import { Modal } from '@/components/ui/Modal'
 import { SwapOptions } from './SwapOptions'
+import { myEditRights } from '@/app/actions/staff'
 import { ProgramPicker, type ProgramOption } from './ProgramPicker'
 import { Input, Textarea, Select } from '@/components/ui/Input'
 import { Badge } from '@/components/ui/Badge'
@@ -45,6 +46,10 @@ export default function ExercisesPage() {
   const [programId, setProgramId] = useState<string | null>(null)
   const [inProgram, setInProgram] = useState<Set<string> | null>(null)
   const [programLoading, setProgramLoading] = useState(false)
+  // Assistants change only exercises they added, unless the head coach gave them the library right
+  const [rights, setRights] = useState<{ assistant: boolean; userId: string | null; perms: string[] }>({ assistant: false, userId: null, perms: [] })
+  useEffect(() => { myEditRights().then(setRights).catch(() => {}) }, [])
+  const canEditEx = (ex: Exercise) => !rights.assistant || rights.perms.includes('exercises') || (ex as Exercise & { created_by?: string | null }).created_by === rights.userId
 
   useEffect(() => {
     createClient().from('programs').select('id, title').order('title')
@@ -212,22 +217,22 @@ export default function ExercisesPage() {
                       {ex.category}
                     </Badge>
                   </div>
-                  <div className="flex gap-1 shrink-0">
+                  {canEditEx(ex) && <div className="flex gap-1 shrink-0">
                     <button onClick={() => openEdit(ex)} className="text-zinc-500 hover:text-white p-1" title="Edit">
                       <Pencil className="w-3.5 h-3.5" />
                     </button>
                     <button onClick={() => handleDelete(ex)} className="text-zinc-500 hover:text-red-400 p-1" title="Delete">
                       <Trash2 className="w-3.5 h-3.5" />
                     </button>
-                  </div>
+                  </div>}
                 </div>
 
-                <SwapOptions
+                {canEditEx(ex) && <SwapOptions
                   exercise={{ id: ex.id, title: ex.title, category: ex.category }}
                   all={exercises.map(e => ({ id: e.id, title: e.title, category: e.category }))}
                   current={alts[ex.id] ?? []}
                   onSaved={loadExercises}
-                />
+                />}
 
                 {ex.description && (
                   <p className="text-xs text-zinc-400 line-clamp-2">{ex.description}</p>
@@ -245,12 +250,12 @@ export default function ExercisesPage() {
                       <VideoOff className="w-3 h-3" />
                       No video
                     </span>
-                    <button
+                    {canEditEx(ex) && <button
                       onClick={() => openEdit(ex)}
                       className="text-xs text-blue-400 hover:text-blue-300"
                     >
                       + Add video
-                    </button>
+                    </button>}
                   </div>
                 )}
               </CardContent>

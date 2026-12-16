@@ -30,8 +30,8 @@ export default async function CoachFormsPage() {
   ;[...(counts ?? []), ...(leads ?? [])].forEach((r: any) => countBy.set(r.form_id, (countBy.get(r.form_id) ?? 0) + 1))
   const list = (forms ?? []) as FormRow[]
   // Assistants can only change forms they made
-  const [{ data: asst }, { data: myRow }] = await Promise.all([supabase.rpc('is_assistant'), supabase.rpc('my_coach_row_id')])
-  const canEdit = (f: FormRow) => asst !== true || (f as FormRow & { created_by?: string | null }).created_by === myRow
+  const [{ data: asst }, { data: myRow }, { data: formsRight }] = await Promise.all([supabase.rpc('is_assistant'), supabase.rpc('my_coach_row_id'), supabase.rpc('staff_can', { p: 'forms' })])
+  const canEdit = (f: FormRow) => asst !== true || formsRight === true || (f as FormRow & { created_by?: string | null }).created_by === myRow
 
   return (
     <div className="space-y-6 max-w-3xl">

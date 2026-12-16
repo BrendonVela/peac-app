@@ -5,13 +5,13 @@ import { useRouter } from 'next/navigation'
 import { UserPlus, Copy, Check, Trash2, UserMinus, ChevronDown, ChevronUp, Search } from 'lucide-react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/Card'
 import { Button } from '@/components/ui/Button'
-import { createStaffInvite, deleteStaffInvite, removeStaff, setStaffAccess, setStaffProgramWeeks, type AccessKind } from '@/app/actions/staff'
+import { createStaffInvite, deleteStaffInvite, removeStaff, setStaffAccess, setStaffProgramWeeks, setStaffPerm, type AccessKind, type StaffPerm } from '@/app/actions/staff'
 import { APP_TIMEZONE } from '@/lib/schedule'
 
 type Item = { id: string; name: string; template?: boolean; sub?: boolean; weeks?: number }
 type AccessRow = { staff_coach_id: string; athlete_id: string | null; group_id: string | null; program_id: string | null; visible_weeks?: number | null }
 
-export function StaffPanel({ staff, invites, canInvite = true, athletes, groups, programs, access }: {
+export function StaffPanel({ staff, invites, canInvite = true, athletes, groups, programs, access, perms = [] }: {
   staff: { id: string; name: string; created_at: string }[]
   invites: { code: string; note: string | null; expires_at: string; used_at: string | null }[]
   canInvite?: boolean
@@ -19,6 +19,7 @@ export function StaffPanel({ staff, invites, canInvite = true, athletes, groups,
   groups: Item[]
   programs: Item[]
   access: AccessRow[]
+  perms?: { staff_coach_id: string; perm: StaffPerm }[]
 }) {
   const router = useRouter()
   const [note, setNote] = useState('')
@@ -75,7 +76,7 @@ export function StaffPanel({ staff, invites, canInvite = true, athletes, groups,
 
       <Card>
         <CardHeader><CardTitle>Your staff</CardTitle>
-          <p className="text-xs text-zinc-500 mt-1">Tap <b>Access</b> to choose what each assistant can see. They see nothing until you turn something on.</p>
+          <p className="text-xs text-zinc-500 mt-1">Tap <b>Manage</b> to choose what each assistant can <b>see</b> and what they can <b>edit</b>. They see nothing until you turn something on, and can only edit things they made themselves.</p>
         </CardHeader>
         <CardContent className="pt-0">
           {staff.length === 0 ? (
@@ -91,6 +92,7 @@ export function StaffPanel({ staff, invites, canInvite = true, athletes, groups,
                   groups={groups}
                   programs={programs}
                   access={access.filter(a => a.staff_coach_id === s.id)}
+                  perms={perms.filter(p => p.staff_coach_id === s.id).map(p => p.perm)}
                 />
               ))}
             </div>
@@ -101,14 +103,32 @@ export function StaffPanel({ staff, invites, canInvite = true, athletes, groups,
   )
 }
 
-function StaffRow({ staff, canRemove, athletes, groups, programs, access }: {
+const EDIT_RIGHTS: { k: StaffPerm; label: string; on: string; off: string }[] = [
+  { k: 'programs', label: 'Programs', on: 'Can change workouts, sets and weeks in the programs they can see.', off: 'Can view and assign programs, and build their own.' },
+  { k: 'exercises', label: 'Exercise library', on: 'Can change or delete any exercise: videos, cues and swaps.', off: 'Can add new exercises and change only the ones they added.' },
+  { k: 'forms', label: 'Forms', on: 'Can change, turn off or delete your forms.', off: 'Can view answers for their athletes and make their own forms.' },
+]
+
+function StaffRow({ staff, canRemove, athletes, groups, programs, access, perms }: {
   staff: { id: string; name: string }
   canRemove: boolean
   athletes: Item[]
   groups: Item[]
   programs: Item[]
   access: AccessRow[]
+  perms: StaffPerm[]
 }) {
+  const [rights, setRights] = useState<Set<StaffPerm>>(() => new Set(perms))
+  async function toggleRight(k: StaffPerm) {
+    const next = !rights.has(k)
+    setError('')
+    setRights(prev => { const n = new Set(prev); if (next) n.add(k); else n.delete(k); return n })
+    const res = await setStaffPerm(staff.id, k, next)
+    if ('error' in res && res.error) {
+      setError(res.error)
+      setRights(prev => { const n = new Set(prev); if (next) n.delete(k); else n.add(k); return n })
+    }
+  }
   const router = useRouter()
   const [open, setOpen] = useState(false)
   const [tab, setTab] = useState<AccessKind>('group')
@@ -160,18 +180,32 @@ function StaffRow({ staff, canRemove, athletes, groups, programs, access }: {
 
   return (
     <div className="py-2.5">
-      <div className="flex items-center gap-3">
-        <span className="flex-1 min-w-0">
-          <span className="block text-sm text-white">{staff.name}</span>
-          <span className="block text-xs text-zinc-500">{summary}</span>
-          {summary !== 'Sees nothing yet' && (
-            <span className="block text-[11px] text-zinc-500 truncate">
-              {[...namesOn('group', groups), ...namesOn('athlete', athletes), ...namesOn('program', programs).map(n => n)].join(', ')}
-            </span>
-          )}
+      <div className="flex items-start gap-3">
+        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-blue-600/20 text-xs font-bold text-blue-300">
+          {staff.name.split(/\s+/).map(w => w[0]).slice(0, 2).join('').toUpperCase()}
         </span>
-        <button onClick={() => setOpen(o => !o)} className="flex items-center gap-1 text-xs text-blue-400">
-          Access {open ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+        <span className="flex-1 min-w-0 space-y-1">
+          <span className="block text-sm font-medium text-white">{staff.name}</span>
+          <span className="flex flex-wrap items-center gap-1.5 text-[11px]">
+            <span className="text-zinc-500">Sees:</span>
+            {summary === 'Sees nothing yet'
+              ? <span className="text-amber-400">nothing yet</span>
+              : [...namesOn('group', groups), ...namesOn('athlete', athletes), ...namesOn('program', programs)].slice(0, 6).map(n => (
+                  <span key={n} className="rounded-full bg-zinc-800 px-2 py-0.5 text-zinc-300 max-w-[12rem] truncate">{n}</span>
+                ))}
+            {[...namesOn('group', groups), ...namesOn('athlete', athletes), ...namesOn('program', programs)].length > 6 && (
+              <span className="text-zinc-500">+{[...namesOn('group', groups), ...namesOn('athlete', athletes), ...namesOn('program', programs)].length - 6} more</span>
+            )}
+          </span>
+          <span className="flex flex-wrap items-center gap-1.5 text-[11px]">
+            <span className="text-zinc-500">Can edit:</span>
+            {rights.size === 0
+              ? <span className="text-zinc-400">only what they make</span>
+              : EDIT_RIGHTS.filter(r => rights.has(r.k)).map(r => <span key={r.k} className="rounded-full bg-green-500/10 px-2 py-0.5 text-green-300">{r.label}</span>)}
+          </span>
+        </span>
+        <button onClick={() => setOpen(o => !o)} className="flex shrink-0 items-center gap-1 rounded-lg border border-zinc-700 px-2.5 py-1.5 text-xs text-blue-300 hover:text-white">
+          Manage {open ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
         </button>
         {canRemove && (
           <button
@@ -184,7 +218,9 @@ function StaffRow({ staff, canRemove, athletes, groups, programs, access }: {
       </div>
 
       {open && (
-        <div className="mt-3 rounded-lg border border-zinc-800 p-3 space-y-3">
+        <div className="mt-3 space-y-3">
+        <div className="rounded-lg border border-zinc-800 p-3 space-y-3">
+          <p className="text-xs font-semibold uppercase tracking-wider text-zinc-400">What they can see</p>
           <div className="flex gap-1">
             {tabs.map(t => (
               <button key={t.k} onClick={() => { setTab(t.k); setQ('') }}
@@ -239,6 +275,34 @@ function StaffRow({ staff, canRemove, athletes, groups, programs, access }: {
               )
             })}
           </div>
+        </div>
+
+        <div className="rounded-lg border border-zinc-800 p-3 space-y-2">
+          <p className="text-xs font-semibold uppercase tracking-wider text-zinc-400">What they can edit</p>
+          <p className="text-xs text-zinc-500">They can always add their own exercises, programs and forms and change those. Turn these on to let them change yours.</p>
+          <div className="divide-y divide-zinc-800">
+            {EDIT_RIGHTS.map(r => {
+              const isOn = rights.has(r.k)
+              return (
+                <label key={r.k} className="flex cursor-pointer items-start gap-3 py-2.5">
+                  <span className="flex-1 min-w-0">
+                    <span className="block text-sm text-white">{r.label}</span>
+                    <span className="block text-xs text-zinc-500">{isOn ? r.on : r.off}</span>
+                  </span>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={isOn}
+                    onClick={() => toggleRight(r.k)}
+                    className={`relative mt-0.5 h-6 w-11 shrink-0 rounded-full transition-colors ${isOn ? 'bg-green-500' : 'bg-zinc-700'}`}
+                  >
+                    <span className={`absolute top-0.5 h-5 w-5 rounded-full bg-white transition-all ${isOn ? 'left-[1.375rem]' : 'left-0.5'}`} />
+                  </button>
+                </label>
+              )
+            })}
+          </div>
+        </div>
           {error && <p className="text-sm text-red-400">{error}</p>}
         </div>
       )}

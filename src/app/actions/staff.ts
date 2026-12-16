@@ -98,3 +98,30 @@ export async function setStaffProgramWeeks(staffCoachId: string, programId: stri
   revalidatePath('/coach/staff')
   return { ok: true }
 }
+
+export type StaffPerm = 'exercises' | 'forms' | 'programs'
+
+/** Head coach (or admin): let an assistant change things made by others */
+export async function setStaffPerm(staffCoachId: string, perm: StaffPerm, on: boolean) {
+  if (!['exercises', 'forms', 'programs'].includes(perm)) return { error: 'Unknown right' }
+  const supabase = createClient()
+  const { error } = on
+    ? await supabase.from('staff_perms').insert({ staff_coach_id: staffCoachId, perm })
+    : await supabase.from('staff_perms').delete().eq('staff_coach_id', staffCoachId).eq('perm', perm)
+  if (error && !/duplicate|unique/i.test(error.message)) {
+    return { error: /staff_perms/.test(error.message) ? 'Run staff_perms.sql in Supabase first.' : error.message }
+  }
+  revalidatePath('/coach/staff')
+  return { ok: true }
+}
+
+/** What the signed-in (or "viewed as") coach may change: assistants only their own things plus the rights they were given */
+export async function myEditRights(): Promise<{ assistant: boolean; userId: string | null; coachRowId: string | null; perms: StaffPerm[] }> {
+  const supabase = createClient()
+  const [{ data: asst }, { data: uid }, { data: row }] = await Promise.all([
+    supabase.rpc('is_assistant'), supabase.rpc('acting_user_id'), supabase.rpc('my_coach_row_id'),
+  ])
+  if (asst !== true) return { assistant: false, userId: (uid as string) ?? null, coachRowId: (row as string) ?? null, perms: [] }
+  const { data: perms } = await supabase.from('staff_perms').select('perm').eq('staff_coach_id', row as string)
+  return { assistant: true, userId: (uid as string) ?? null, coachRowId: (row as string) ?? null, perms: (perms ?? []).map((p: { perm: StaffPerm }) => p.perm) }
+}

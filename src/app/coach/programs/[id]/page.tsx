@@ -52,7 +52,9 @@ export default async function ProgramDetailPage({ params, searchParams }: { para
   const isTemplate = !!(program as any).is_template
   const { data: isAdminFlag } = await supabase.rpc('is_admin')
   const isAdmin = isAdminFlag === true
-  const ownsProgram = program.coach_id === coach.id
+  // Assistants change only programs they made, unless the head coach gave them the programs right
+  const { data: canEditFlag, error: canEditErr } = await supabase.rpc('staff_edits_program', { pid: params.id })
+  const ownsProgram = program.coach_id === coach.id && (canEditErr ? true : canEditFlag === true)
   const editing = editRequested && ownsProgram
 
   // Most common "written for" max per lift in this program (pre-fills the link form)

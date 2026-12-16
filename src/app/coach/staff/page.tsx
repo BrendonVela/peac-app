@@ -49,6 +49,9 @@ export default async function StaffPage() {
     ? await supabase.from('staff_access').select('staff_coach_id, athlete_id, group_id, program_id, visible_weeks').in('staff_coach_id', staffIds)
     : { data: [] as any[] } // eslint-disable-line @typescript-eslint/no-explicit-any
   if (!access && staffIds.length) ({ data: access } = await supabase.from('staff_access').select('staff_coach_id, athlete_id, group_id, program_id').in('staff_coach_id', staffIds))
+  const { data: permRows } = staffIds.length
+    ? await supabase.from('staff_perms').select('staff_coach_id, perm').in('staff_coach_id', staffIds)
+    : { data: [] as { staff_coach_id: string; perm: string }[] }
   // How many weeks each program has (for the "can see weeks" picker)
   const progIds = (programs ?? []).map((p: { id: string }) => p.id)
   const { data: blockRows } = progIds.length
@@ -77,6 +80,7 @@ export default async function StaffPage() {
         athletes={(athletes ?? []) as { id: string; name: string }[]}
         groups={orderedGroups}
         programs={((programs ?? []) as { id: string; title: string; is_template: boolean | null }[]).map(p => ({ id: p.id, name: p.title, template: !!p.is_template, weeks: weeksOf[p.id] ?? 0 }))}
+        perms={(permRows ?? []) as { staff_coach_id: string; perm: 'exercises' | 'forms' | 'programs' }[]}
         access={(access ?? []) as { staff_coach_id: string; athlete_id: string | null; group_id: string | null; program_id: string | null; visible_weeks?: number | null }[]}
       />
     </div>
