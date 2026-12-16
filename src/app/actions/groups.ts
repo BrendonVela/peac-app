@@ -181,3 +181,21 @@ export async function iAmAssistant(): Promise<boolean> {
   const { data } = await supabase.rpc('is_assistant')
   return data === true
 }
+
+/** The head coach's assistants, and which of them are assigned to this team / sub-group */
+export async function groupStaff(groupId: string): Promise<{ id: string; name: string; on: boolean }[]> {
+  const supabase = createClient()
+  const coachId = await getActingCoachId()
+  if (!coachId) return []
+  const { data: asst } = await supabase.rpc('is_assistant')
+  if (asst === true) return []
+  const { data: links } = await supabase.from('coach_teams').select('staff_coach_id').eq('head_coach_id', coachId)
+  const ids = Array.from(new Set((links ?? []).map((l: { staff_coach_id: string }) => l.staff_coach_id)))
+  const q = supabase.from('coaches').select('id, name').order('name')
+  const { data: staff } = ids.length ? await q.or(`head_coach_id.eq.${coachId},id.in.(${ids.join(',')})`) : await q.eq('head_coach_id', coachId)
+  const list = (staff ?? []) as { id: string; name: string }[]
+  if (!list.length) return []
+  const { data: grants } = await supabase.from('staff_access').select('staff_coach_id').eq('group_id', groupId).in('staff_coach_id', list.map(s => s.id))
+  const on = new Set((grants ?? []).map((g: { staff_coach_id: string }) => g.staff_coach_id))
+  return list.map(s => ({ ...s, on: on.has(s.id) }))
+}

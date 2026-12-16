@@ -8,8 +8,9 @@ import { Modal } from '@/components/ui/Modal'
 import { Button } from '@/components/ui/Button'
 import { cn } from '@/lib/utils'
 import {
-  listGroups, createGroup, renameGroup, deleteGroup, setGroupMembers, type Group,
+  listGroups, createGroup, renameGroup, deleteGroup, setGroupMembers, groupStaff, type Group,
 } from '@/app/actions/groups'
+import { setStaffAccess } from '@/app/actions/staff'
 
 interface Props {
   athletes: { id: string; name: string }[]
@@ -29,6 +30,22 @@ export function GroupsBar({ athletes, selected, onSelect, onGroups, readOnly = f
   const [members, setMembers] = useState<Set<string>>(new Set())
   const [newName, setNewName] = useState('')
   const [newSub, setNewSub] = useState('')
+  // Assistant coaches assigned to the team being edited
+  const [staffList, setStaffList] = useState<{ id: string; name: string; on: boolean }[]>([])
+  useEffect(() => {
+    if (!editing || readOnly) { setStaffList([]); return }
+    let live = true
+    groupStaff(editing).then(l => { if (live) setStaffList(l) }).catch(() => {})
+    return () => { live = false }
+  }, [editing, readOnly])
+  async function toggleStaff(id: string) {
+    if (!editing) return
+    const cur = staffList.find(s => s.id === id)
+    if (!cur) return
+    setStaffList(l => l.map(s => (s.id === id ? { ...s, on: !s.on } : s)))
+    const res = await setStaffAccess(id, 'group', editing, !cur.on)
+    if ('error' in res && res.error) { setError(res.error); setStaffList(l => l.map(s => (s.id === id ? { ...s, on: cur.on } : s))) }
+  }
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
 
@@ -184,6 +201,24 @@ export function GroupsBar({ athletes, selected, onSelect, onGroups, readOnly = f
               {pickFrom.length === 0 && <p className="px-3 py-4 text-sm text-zinc-500">{editParent ? `No athletes on ${editParent.name} yet. Add them to the team first.` : 'No athletes yet.'}</p>}
             </div>
             {editParent && <p className="text-xs text-zinc-500">Only athletes on {editParent.name} are listed.</p>}
+            {staffList.length > 0 && editGroup && (
+              <div className="rounded-lg border border-zinc-800 p-3 space-y-2">
+                <div>
+                  <p className="text-sm font-medium text-white">Coaches</p>
+                  <p className="text-xs text-zinc-500">Assistant coaches on {editGroup.name}. They see these athletes and their programs, and get this team&apos;s logo. Saves right away.</p>
+                </div>
+                <div className="divide-y divide-zinc-800">
+                  {staffList.map(s => (
+                    <button key={s.id} onClick={() => toggleStaff(s.id)} className="w-full flex items-center gap-3 py-2 text-left text-sm">
+                      <span className={cn('w-5 h-5 rounded border flex items-center justify-center shrink-0', s.on ? 'bg-green-600 border-green-600 text-white' : 'border-zinc-600')}>
+                        {s.on && <Check className="w-3.5 h-3.5" />}
+                      </span>
+                      <span className="text-white truncate">{s.name}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
             {editGroup && (
               <details className="rounded-lg border border-zinc-800 p-3 group/brand">
                 <summary className="flex cursor-pointer list-none items-center gap-3 text-sm text-white">

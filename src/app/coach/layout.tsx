@@ -27,7 +27,21 @@ export default async function CoachLayout({ children }: { children: React.ReactN
     .select('brand_name, brand_color, brand_logo_path')
     .match(await coachMatch(supabase, user.id))
     .maybeSingle()
-  const brand = brandFromRow(team)
+  let brand = brandFromRow(team)
+  // Assistants see the branding of a team they're assigned to (teams before sub-groups), else the head coach's
+  const { data: asst } = await supabase.rpc('is_assistant')
+  if (asst === true) {
+    const { data: myRow } = await supabase.rpc('my_coach_row_id')
+    const { data: grants } = await supabase.from('staff_access').select('group_id').eq('staff_coach_id', myRow as string).not('group_id', 'is', null)
+    const gids = (grants ?? []).map((g: { group_id: string }) => g.group_id)
+    if (gids.length) {
+      const { data: gs } = await supabase.from('athlete_groups').select('name, parent_id, brand_name, brand_color, brand_logo_path').in('id', gids)
+      const pick = ((gs ?? []) as { name: string; parent_id: string | null; brand_name: string | null; brand_color: string | null; brand_logo_path: string | null }[])
+        .filter(g => g.brand_name || g.brand_color || g.brand_logo_path)
+        .sort((a, b) => Number(!!a.parent_id) - Number(!!b.parent_id) || a.name.localeCompare(b.name))[0]
+      if (pick) brand = brandFromRow({ ...pick, brand_name: pick.brand_name || (pick.brand_logo_path ? pick.name : null) })
+    }
+  }
   const voiceOn = await voiceAllowed(supabase)
 
   // Assistants who work for more than one head coach pick which team they're in
