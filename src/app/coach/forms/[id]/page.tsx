@@ -7,6 +7,7 @@ import { Card, CardContent } from '@/components/ui/Card'
 import { FREQ_LABEL, formatAnswer, isAnswerable, type FormRow } from '@/lib/forms'
 import { ExportCsvButton, ExportExcelButton } from './ExportCsvButton'
 import { cn, initials } from '@/lib/utils'
+import { FormPreview } from './FormPreview'
 
 export const dynamic = 'force-dynamic'
 
@@ -46,6 +47,8 @@ export default async function FormResponsesPage({ params, searchParams }: { para
     ...rows.flatMap(r => qs.map((q, i) => [nameFor(r), r.email ?? '', fmtDate(r.submitted_at), i + 1, q.label, formatAnswer(q, r.answers?.[q.id])])),
   ]
   const byQuestion = searchParams.view === 'question'
+  // No answers yet: open on the preview
+  const preview = searchParams.view === 'preview' || (!searchParams.view && rows.length === 0)
   const flagged = (q: (typeof f.questions)[number], v: unknown) =>
     (q.type === 'yesno' && v === true && /pain|injur|hurt/i.test(q.label)) || (q.type === 'scale' && /pain|sore|hurt|stress/i.test(q.label) && Number(v) >= 7)
   const safe = f.title.replace(/[^\w]+/g, '-')
@@ -93,15 +96,16 @@ export default async function FormResponsesPage({ params, searchParams }: { para
         </details>
       )}
 
-      {rows.length > 0 && (
-        <div className="inline-flex rounded-xl border border-line bg-panel p-1">
-          <Link href={`/coach/forms/${f.id}`} className={tab(!byQuestion)}>By person</Link>
-          <Link href={`/coach/forms/${f.id}?view=question`} className={tab(byQuestion)}>By question</Link>
-        </div>
-      )}
+      <div className="inline-flex rounded-xl border border-line bg-panel p-1">
+        <Link href={`/coach/forms/${f.id}?view=preview`} className={tab(preview)}>Preview</Link>
+        <Link href={`/coach/forms/${f.id}?view=person`} className={tab(!preview && !byQuestion)}>By person{rows.length ? ` (${rows.length})` : ''}</Link>
+        <Link href={`/coach/forms/${f.id}?view=question`} className={tab(!preview && byQuestion)}>By question</Link>
+      </div>
 
-      {rows.length === 0 ? (
-        <Card><CardContent className="py-10 text-center text-sm text-zinc-500">No responses yet.</CardContent></Card>
+      {preview ? (
+        <div className="max-w-2xl"><FormPreview form={f as FormRow} /></div>
+      ) : rows.length === 0 ? (
+        <Card><CardContent className="py-10 text-center text-sm text-zinc-500">No responses yet. <Link href={`/coach/forms/${f.id}?view=preview`} className="text-blue-400 hover:text-blue-300">See the form</Link></CardContent></Card>
       ) : !byQuestion ? (
         <div className="space-y-3">
           {rows.map((r, i) => (
