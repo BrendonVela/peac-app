@@ -1,7 +1,8 @@
 'use client'
 
 import { useEffect, useState, useRef } from 'react'
-import { Send, ChevronLeft, ShieldCheck, Megaphone, Trash2 } from 'lucide-react'
+import { Send, ChevronLeft, ShieldCheck, Megaphone, Trash2, Users } from 'lucide-react'
+import { GroupMessage } from '@/components/messages/GroupMessage'
 import { createClient } from '@/lib/supabase/client'
 import { Card, CardContent, CardHeader } from '@/components/ui/Card'
 import { Button } from '@/components/ui/Button'
@@ -42,6 +43,7 @@ export default function CoachMessagesPage() {
   const [sending, setSending] = useState(false)
   const bottomRef = useRef<HTMLDivElement>(null)
   const [isAdmin, setIsAdmin] = useState(false)
+  const [showGroup, setShowGroup] = useState(false)
   const [search, setSearch] = useState('')
   const [showBroadcast, setShowBroadcast] = useState(false)
   const [audience, setAudience] = useState<BroadcastAudience>('everyone')
@@ -214,11 +216,18 @@ export default function CoachMessagesPage() {
     <div className="space-y-6">
       <div className="flex items-center justify-between gap-3">
         <h1 className="text-2xl font-bold">Messages</h1>
-        {isAdmin && (
-          <Button size="sm" onClick={() => { setBroadcastMsg(null); setShowBroadcast(true) }}>
-            <Megaphone className="w-4 h-4" /> Announcement
-          </Button>
-        )}
+        <div className="flex items-center gap-2">
+          {!readOnly && (
+            <Button size="sm" variant="secondary" onClick={() => setShowGroup(true)}>
+              <Users className="w-4 h-4" /> Group message
+            </Button>
+          )}
+          {isAdmin && (
+            <Button size="sm" onClick={() => { setBroadcastMsg(null); setShowBroadcast(true) }}>
+              <Megaphone className="w-4 h-4" /> Announcement
+            </Button>
+          )}
+        </div>
       </div>
 
       <div className="grid md:grid-cols-3 gap-4 h-[calc(100dvh-17rem)] min-h-[360px] md:h-[600px]">
@@ -436,6 +445,7 @@ export default function CoachMessagesPage() {
           </div>
         </div>
       </Modal>
+      <GroupMessage open={showGroup} onClose={() => setShowGroup(false)} />
     </div>
   )
 }

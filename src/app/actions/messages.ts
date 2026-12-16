@@ -230,3 +230,39 @@ export async function sendVideoMessage(receiverId: string, path: string, type: s
   revalidatePath('/athlete/messages')
   return { ok: true, message: row }
 }
+
+/** Coach or assistant: send one message to every athlete in the picked teams / sub-groups and/or picked athletes.
+ *  Each athlete gets it in their own thread with you. Assistants can only reach the athletes they were given
+ *  (the database only shows them those). */
+export async function messageAthletes(target: { groupIds: string[]; athleteIds: string[] }, content: string) {
+  const supabase = createClient()
+  const { data: { user } } = await supabase.auth.getUser()
+  if (!user) return { error: 'Not signed in' }
+  const text = content.trim()
+  if (!text) return { error: 'Write a message first.' }
+  if (!target.groupIds.length && !target.athleteIds.length) return { error: 'Pick a team, group or athletes.' }
+
+  const ids = new Set<string>(target.athleteIds)
+  if (target.groupIds.length) {
+    const { data: members } = await supabase.from('athlete_group_members').select('athlete_id').in('group_id', target.groupIds)
+    ;(members ?? []).forEach((m: { athlete_id: string }) => ids.add(m.athlete_id))
+  }
+  if (!ids.size) return { error: 'No athletes in what you picked.' }
+  // Only athletes this coach can see (assistants: only theirs), who have an account
+  const { data: rows } = await supabase.from('athletes').select('user_id').in('id', Array.from(ids)).not('user_id', 'is', null)
+  const recipients = Array.from(new Set((rows ?? []).map((r: { user_id: string }) => r.user_id))).filter(r => r !== user.id)
+  if (!recipients.length) return { error: 'None of these athletes have signed up yet.' }
+
+  const { error } = await supabase.from('messages').insert(recipients.map(rid => ({ sender_id: user.id, receiver_id: rid, content: text })))
+  if (error) return { error: /row-level|policy/i.test(error.message) ? "You can't message some of these athletes." : error.message }
+
+  try {
+    const { data: me } = await supabase.from('coaches').select('name').eq('user_id', user.id).maybeSingle()
+    const body = text.length > 140 ? text.slice(0, 137) + '…' : text
+    await sendPushToUsers(recipients, { title: me?.name ? `Coach ${me.name}` : 'PEAC', body, url: '/athlete/messages' })
+  } catch (e) {
+    console.error('group message push failed', e)
+  }
+  revalidatePath('/coach/messages')
+  return { ok: true, count: recipients.length, skipped: ids.size - recipients.length }
+}
