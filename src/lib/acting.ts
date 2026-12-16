@@ -71,3 +71,14 @@ export async function athleteMatch(supabase: any, userId: string): Promise<Recor
   const v = await getViewAs(supabase)
   return v?.kind === 'athlete' ? { id: v.id } : { user_id: userId }
 }
+
+export type ActingCoach = { id: string; user_id: string | null; head_coach_id: string | null; name: string; viewing: boolean }
+
+/** The coach row you're working as: the "viewed as" coach when an admin is viewing as one, else your own */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export async function actingCoach(supabase: any, userId: string): Promise<ActingCoach | null> {
+  const v = await getViewAs(supabase)
+  const q = supabase.from('coaches').select('id, user_id, head_coach_id, name')
+  const { data } = v?.kind === 'coach' ? await q.eq('id', v.id).maybeSingle() : await q.eq('user_id', userId).maybeSingle()
+  return data ? { ...data, viewing: v?.kind === 'coach' } : null
+}

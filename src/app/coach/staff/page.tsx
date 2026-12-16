@@ -76,7 +76,7 @@ export default async function StaffPage() {
       <StaffPanel
         staff={(staff ?? []) as { id: string; name: string; created_at: string }[]}
         invites={(invites ?? []) as { code: string; note: string | null; expires_at: string; used_at: string | null }[]}
-        canInvite={!viewAs}
+        canInvite
         athletes={(athletes ?? []) as { id: string; name: string }[]}
         groups={orderedGroups}
         programs={((programs ?? []) as { id: string; title: string; is_template: boolean | null }[]).map(p => ({ id: p.id, name: p.title, template: !!p.is_template, weeks: weeksOf[p.id] ?? 0 }))}

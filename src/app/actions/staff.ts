@@ -3,7 +3,7 @@
 import { randomInt } from 'crypto'
 import { createClient } from '@/lib/supabase/server'
 import { revalidatePath } from 'next/cache'
-import { getStaffInfo } from '@/lib/acting'
+import { actingCoach } from '@/lib/acting'
 
 const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
 const newCode = () => Array.from({ length: 8 }, () => ALPHABET[randomInt(ALPHABET.length)]).join('')
@@ -12,10 +12,11 @@ async function headCoach() {
   const supabase = createClient()
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) return { error: 'Not signed in' as const }
-  const info = await getStaffInfo(supabase, user.id)
-  if (!info.ownId) return { error: 'Coach not found' as const }
-  if (info.isAssistant) return { error: 'Only the head coach can manage staff.' as const }
-  return { supabase, user, coachId: info.ownId }
+  // Admins "viewing as" a head coach manage that coach's staff
+  const me = await actingCoach(supabase, user.id)
+  if (!me) return { error: 'Coach not found' as const }
+  if (me.head_coach_id) return { error: 'Only the head coach can manage staff.' as const }
+  return { supabase, user, coachId: me.id }
 }
 
 export async function createStaffInvite(note: string) {

@@ -217,7 +217,7 @@ export default function CoachMessagesPage() {
       <div className="flex items-center justify-between gap-3">
         <h1 className="text-2xl font-bold">Messages</h1>
         <div className="flex items-center gap-2">
-          <Button size="sm" variant="secondary" onClick={() => setShowGroup(true)} disabled={readOnly} title={readOnly ? 'Exit "View as" to send messages as yourself' : undefined}>
+          <Button size="sm" variant="secondary" onClick={() => setShowGroup(true)}>
             <Users className="w-4 h-4" /> Group message
           </Button>
           {isAdmin && (
@@ -229,7 +229,7 @@ export default function CoachMessagesPage() {
       </div>
 
       {readOnly && (
-        <p className="-mt-3 text-xs text-amber-300/90">You&apos;re viewing this coach&apos;s messages. Sending (and Group message) is turned off while you &quot;View as&quot; someone.</p>
+        <p className="-mt-3 text-xs text-amber-300/90">You&apos;re in this coach&apos;s inbox. Anything you send goes out <b>as them</b> (it&apos;s logged that you sent it).</p>
       )}
 
       <div className="grid md:grid-cols-3 gap-4 h-[calc(100dvh-17rem)] min-h-[360px] md:h-[600px]">
@@ -363,9 +363,7 @@ export default function CoachMessagesPage() {
                 <div ref={bottomRef} />
               </div>
 
-              {readOnly ? (
-                <p className="px-4 py-3 border-t border-zinc-800 text-xs text-amber-300/90 shrink-0">You&apos;re viewing this coach&apos;s messages. Exit &quot;View as&quot; to send messages as yourself.</p>
-              ) : (
+              {(
               <div className="relative px-4 py-3 border-t border-zinc-800 shrink-0">
                 <form onSubmit={handleSend} className="flex gap-2">
                   <VideoSendButton<Message> receiverId={selected.userId} onSent={m => {

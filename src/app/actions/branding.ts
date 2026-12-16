@@ -1,6 +1,7 @@
 'use server'
 
 import { createClient } from '@/lib/supabase/server'
+import { actingCoach } from '@/lib/acting'
 import { revalidatePath } from 'next/cache'
 import { cleanColor } from '@/lib/brand'
 
@@ -14,7 +15,11 @@ export async function saveBranding(data: { name: string; color: string | null; l
   if (!user) return { error: 'Not signed in' }
   if (data.logoPath && !data.logoPath.startsWith(`${user.id}/`)) return { error: 'Invalid logo upload' }
 
-  const { data: me } = await supabase.from('coaches').select('head_coach_id, brand_logo_path').eq('user_id', user.id).maybeSingle()
+  // Admins "viewing as" a head coach change that coach's branding
+  const acting = await actingCoach(supabase, user.id)
+  const { data: me } = acting
+    ? await supabase.from('coaches').select('id, head_coach_id, brand_logo_path').eq('id', acting.id).maybeSingle()
+    : { data: null }
   if (!me) return { error: 'Coach not found' }
   if (me.head_coach_id) return { error: 'Only the head coach can change the team branding.' }
 
@@ -26,7 +31,7 @@ export async function saveBranding(data: { name: string; color: string | null; l
   }
   if (data.logoPath) patch.brand_logo_path = data.logoPath
   if (data.removeLogo) patch.brand_logo_path = null
-  const { error } = await supabase.from('coaches').update(patch).eq('user_id', user.id)
+  const { error } = await supabase.from('coaches').update(patch).eq('id', me.id)
   if (error) return { error: error.message }
 
   // Tidy up the old logo file

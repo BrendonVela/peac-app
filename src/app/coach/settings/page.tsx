@@ -1,6 +1,6 @@
 import { redirect } from 'next/navigation'
 import { createClient } from '@/lib/supabase/server'
-import { getViewAs } from '@/lib/acting'
+import { getViewAs, actingCoach } from '@/lib/acting'
 import { AccountSettings } from '@/components/settings/AccountSettings'
 import { ReadinessSettings } from '@/components/settings/ReadinessSettings'
 import { BrandingSettings } from '@/components/settings/BrandingSettings'
@@ -13,18 +13,20 @@ export default async function SettingsPage() {
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) redirect('/login')
 
+  // Team settings (branding, readiness) are for the coach you're working as — the viewed coach in "View as"
+  const acting = await actingCoach(supabase, user.id)
   const [{ data: profile }, { data: rules }, { data: brandRow }, viewAs] = await Promise.all([
     supabase.from('coaches').select('name, head_coach_id').eq('user_id', user.id).maybeSingle(),
-    supabase.from('coaches').select('readiness_on, readiness_low, readiness_cut').eq('user_id', user.id).maybeSingle(),
-    supabase.from('coaches').select('brand_name, brand_color, brand_logo_path').eq('user_id', user.id).maybeSingle(),
+    supabase.from('coaches').select('readiness_on, readiness_low, readiness_cut').eq('id', acting?.id ?? '').maybeSingle(),
+    supabase.from('coaches').select('brand_name, brand_color, brand_logo_path').eq('id', acting?.id ?? '').maybeSingle(),
     getViewAs(supabase),
   ])
-  const isAssistant = !!(profile as any)?.head_coach_id
+  const isAssistant = !!acting?.head_coach_id
 
   // Logos for single teams and athletes (empty until supabase/team_logos.sql has been run)
   let brandOptions: BrandOption[] | null = null
-  if (!viewAs && !isAssistant) {
-    const { data: own } = await supabase.from('coaches').select('id').eq('user_id', user.id).maybeSingle()
+  if (!isAssistant) {
+    const own = acting
     const [g, a] = await Promise.all([
       supabase.from('athlete_groups').select('id, name, brand_name, brand_color, brand_logo_path').eq('coach_id', own?.id ?? '').order('name'),
       supabase.from('athletes').select('id, name, brand_name, brand_color, brand_logo_path').eq('coach_id', own?.id ?? '').order('name'),
@@ -47,7 +49,12 @@ export default async function SettingsPage() {
       extra={
         <>
         <VoiceSettings />
-        {!viewAs && !isAssistant ? (
+        {viewAs && !isAssistant && (
+          <p className="text-sm rounded-lg border border-blue-500/30 bg-blue-500/10 text-blue-200 px-3 py-2">
+            The team settings below (branding, logos, readiness) are <strong>{viewAs.name}&apos;s</strong>. Changes save to their team.
+          </p>
+        )}
+        {!isAssistant ? (
           <>
             {brandRow && (
               <BrandingSettings initial={{ name: brandRow.brand_name ?? '', color: cleanColor(brandRow.brand_color), logoUrl: logoUrl(brandRow.brand_logo_path) }} />

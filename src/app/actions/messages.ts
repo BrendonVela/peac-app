@@ -4,14 +4,23 @@ import { createClient } from '@/lib/supabase/server'
 import { revalidatePath } from 'next/cache'
 import { sendPushToUsers } from '@/lib/push'
 import { createAdminClient } from '@/lib/supabase/admin'
+import { actingCoach } from '@/lib/acting'
+
+/** Who a message is from: you, or the coach an admin is "viewing as" */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+async function senderFor(supabase: any, userId: string): Promise<string> {
+  const me = await actingCoach(supabase, userId)
+  return me?.viewing && me.user_id ? me.user_id : userId
+}
 
 export async function sendMessage(receiverId: string, content: string, returnPath: string) {
   const supabase = createClient()
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) return { error: 'Unauthorized' }
 
+  const from = await senderFor(supabase, user.id)
   const { error } = await supabase.from('messages').insert({
-    sender_id: user.id,
+    sender_id: from,
     receiver_id: receiverId,
     content: content.trim(),
   })
@@ -24,8 +33,8 @@ export async function sendMessage(receiverId: string, content: string, returnPat
     if (!admin) console.log('[push] message: no admin client (SUPABASE_SERVICE_ROLE_KEY missing)')
     if (admin) {
       const [{ data: senderCoach }, { data: senderAthlete }, { data: receiverAthlete }] = await Promise.all([
-        admin.from('coaches').select('name, is_admin').eq('user_id', user.id).maybeSingle(),
-        admin.from('athletes').select('name').eq('user_id', user.id).maybeSingle(),
+        admin.from('coaches').select('name, is_admin').eq('user_id', from).maybeSingle(),
+        admin.from('athletes').select('name').eq('user_id', from).maybeSingle(),
         admin.from('athletes').select('id').eq('user_id', receiverId).maybeSingle(),
       ])
       const senderName = senderCoach?.name ?? senderAthlete?.name ?? 'PEAC'
@@ -35,7 +44,7 @@ export async function sendMessage(receiverId: string, content: string, returnPat
         body: text.length > 140 ? text.slice(0, 137) + '…' : text,
         url: receiverAthlete ? '/athlete/messages' : '/coach/messages',
       })
-      console.log('[push] message', { from: user.id, to: receiverId, sent })
+      console.log('[push] message', { from, to: receiverId, sent })
     }
   } catch (e) {
     console.error('message push failed', e)
@@ -53,7 +62,7 @@ export async function markMessagesRead(senderId: string) {
     .from('messages')
     .update({ read: true })
     .eq('sender_id', senderId)
-    .eq('receiver_id', user.id)
+    .eq('receiver_id', await senderFor(supabase, user.id))
     .eq('read', false)
 }
 
@@ -201,9 +210,10 @@ export async function sendVideoMessage(receiverId: string, path: string, type: s
 
   const label = caption.trim() || 'Video'
   const content = `🎥 ${label}`
+  const from = await senderFor(supabase, user.id)
   const { data: row, error } = await supabase
     .from('messages')
-    .insert({ sender_id: user.id, receiver_id: receiverId, content, attachment_path: path, attachment_type: type })
+    .insert({ sender_id: from, receiver_id: receiverId, content, attachment_path: path, attachment_type: type })
     .select('*')
     .single()
   if (error) return { error: error.message }
@@ -212,8 +222,8 @@ export async function sendVideoMessage(receiverId: string, path: string, type: s
     const admin = createAdminClient()
     if (admin) {
       const [{ data: senderCoach }, { data: senderAthlete }, { data: receiverAthlete }] = await Promise.all([
-        admin.from('coaches').select('name').eq('user_id', user.id).maybeSingle(),
-        admin.from('athletes').select('name').eq('user_id', user.id).maybeSingle(),
+        admin.from('coaches').select('name').eq('user_id', from).maybeSingle(),
+        admin.from('athletes').select('name').eq('user_id', from).maybeSingle(),
         admin.from('athletes').select('id').eq('user_id', receiverId).maybeSingle(),
       ])
       const name = senderCoach ? `Coach ${senderCoach.name}` : senderAthlete?.name ?? 'PEAC'
@@ -250,14 +260,15 @@ export async function messageAthletes(target: { groupIds: string[]; athleteIds: 
   if (!ids.size) return { error: 'No athletes in what you picked.' }
   // Only athletes this coach can see (assistants: only theirs), who have an account
   const { data: rows } = await supabase.from('athletes').select('user_id').in('id', Array.from(ids)).not('user_id', 'is', null)
-  const recipients = Array.from(new Set((rows ?? []).map((r: { user_id: string }) => r.user_id))).filter(r => r !== user.id)
+  const from = await senderFor(supabase, user.id)
+  const recipients = Array.from(new Set((rows ?? []).map((r: { user_id: string }) => r.user_id))).filter(r => r !== from)
   if (!recipients.length) return { error: 'None of these athletes have signed up yet.' }
 
-  const { error } = await supabase.from('messages').insert(recipients.map(rid => ({ sender_id: user.id, receiver_id: rid, content: text })))
+  const { error } = await supabase.from('messages').insert(recipients.map(rid => ({ sender_id: from, receiver_id: rid, content: text })))
   if (error) return { error: /row-level|policy/i.test(error.message) ? "You can't message some of these athletes." : error.message }
 
   try {
-    const { data: me } = await supabase.from('coaches').select('name').eq('user_id', user.id).maybeSingle()
+    const { data: me } = await supabase.from('coaches').select('name').eq('user_id', from).maybeSingle()
     const body = text.length > 140 ? text.slice(0, 137) + '…' : text
     await sendPushToUsers(recipients, { title: me?.name ? `Coach ${me.name}` : 'PEAC', body, url: '/athlete/messages' })
   } catch (e) {
