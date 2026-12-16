@@ -1,6 +1,6 @@
 import { VideoBackground } from '@/components/brand/VideoBackground'
 import Link from 'next/link'
-import { coachMatch } from '@/lib/acting'
+import { coachMatch, getViewAs } from '@/lib/acting'
 import { createClient } from '@/lib/supabase/server'
 import { redirect } from 'next/navigation'
 import { Users, CheckCircle2, AlertTriangle, Heart, ChevronRight, BookOpen } from 'lucide-react'
@@ -42,6 +42,13 @@ export default async function CoachDashboard() {
     .match(await coachMatch(supabase, user.id))
     .single()
   if (!coach) redirect('/login')
+  // Who is signed in (or being viewed as). Assistants are greeted by their own name, under their head coach's team.
+  const viewAs = await getViewAs(supabase)
+  const { data: me } = viewAs?.kind === 'coach'
+    ? await supabase.from('coaches').select('id, name').eq('id', viewAs.id).maybeSingle()
+    : await supabase.from('coaches').select('id, name').eq('user_id', user.id).maybeSingle()
+  const myName = (me?.name ?? coach.name) as string
+  const onTeamOf = me && me.id !== coach.id ? coach.name : null
 
   const today = todayISO()
   const weekStart = startOfWeek(today)
@@ -133,9 +140,9 @@ export default async function CoachDashboard() {
         <div className="relative w-full p-6 sm:p-8 flex flex-wrap items-end gap-5">
           <div className="flex-1 min-w-[16rem]">
             <p className="text-sm font-medium text-zinc-300">
-              {formatShortDate(today)} · Week of {formatMonthDay(weekStart)} – {formatMonthDay(weekEnd)}
+              {formatShortDate(today)}{onTeamOf ? ` · Coach ${onTeamOf}'s team` : ''} · Week of {formatMonthDay(weekStart)} – {formatMonthDay(weekEnd)}
             </p>
-            <h1 className="mt-1 italic text-4xl sm:text-5xl leading-[0.95]">Welcome back, Coach {coach.name.split(' ')[0]}</h1>
+            <h1 className="mt-1 italic text-4xl sm:text-5xl leading-[0.95]">Welcome back, Coach {myName.split(' ')[0]}</h1>
             <p className="mt-2 text-sm text-zinc-300">
               {rows.length} {rows.length === 1 ? 'athlete' : 'athletes'}
               {attentionCount > 0 ? ` · ${attentionCount} need a look` : ' · everyone is on track'}
