@@ -127,7 +127,7 @@ export function GroupsBar({ athletes, selected, onSelect, onGroups, readOnly = f
     )
 
   return (
-    <>
+    <div className="space-y-2.5">
       <div className="flex items-center gap-2 flex-wrap">
         <Users className="w-4 h-4 text-zinc-500 shrink-0" />
         <button className={chip(selected === null)} onClick={() => onSelect(null)}>All</button>
@@ -146,7 +146,7 @@ export function GroupsBar({ athletes, selected, onSelect, onGroups, readOnly = f
         )}
       </div>
       {team && (subsOfTeam.length > 0 || !readOnly) && (
-        <div className="flex items-center gap-2 flex-wrap pl-6 -mt-1">
+        <div className="flex items-center gap-2 flex-wrap pl-6">
           <CornerDownRight className="w-3.5 h-3.5 text-zinc-600 shrink-0" />
           <button className={chip(selected === team.id)} onClick={() => onSelect(team.id)}>
             Whole team <span className="opacity-60">{team.athleteIds.length}</span>
@@ -310,6 +310,6 @@ export function GroupsBar({ athletes, selected, onSelect, onGroups, readOnly = f
           </div>
         )}
       </Modal>
-    </>
+    </div>
   )
 }
