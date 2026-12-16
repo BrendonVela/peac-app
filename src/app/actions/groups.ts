@@ -4,6 +4,7 @@ import { createClient } from '@/lib/supabase/server'
 import { revalidatePath } from 'next/cache'
 import { getActingCoachId } from './viewAs'
 import { todayISO } from '@/lib/schedule'
+import { logoUrl } from '@/lib/brand'
 
 export interface Group {
   id: string
@@ -11,6 +12,8 @@ export interface Group {
   athleteIds: string[]
   /** Set for sub-groups (e.g. Pitchers inside FRC Baseball) */
   parentId?: string | null
+  /** The team's own logo / name / color shown to its athletes */
+  brand?: { name: string; color: string | null; logoUrl: string | null }
 }
 
 
@@ -27,9 +30,12 @@ export async function listGroups(): Promise<Group[]> {
   if (!coachId) return []
   let res: { data: any[] | null; error: any } = await supabase
     .from('athlete_groups')
-    .select('id, name, parent_id, athlete_group_members(athlete_id)')
+    .select('id, name, parent_id, brand_name, brand_color, brand_logo_path, athlete_group_members(athlete_id)')
     .eq('coach_id', coachId)
     .order('name')
+  if (res.error) {
+    res = await supabase.from('athlete_groups').select('id, name, parent_id, athlete_group_members(athlete_id)').eq('coach_id', coachId).order('name')
+  }
   if (res.error) {
     // before sub_groups.sql is run
     res = await supabase.from('athlete_groups').select('id, name, athlete_group_members(athlete_id)').eq('coach_id', coachId).order('name')
@@ -38,6 +44,7 @@ export async function listGroups(): Promise<Group[]> {
     id: g.id,
     name: g.name,
     parentId: g.parent_id ?? null,
+    brand: { name: g.brand_name ?? '', color: g.brand_color ?? null, logoUrl: logoUrl(g.brand_logo_path) },
     athleteIds: (g.athlete_group_members ?? []).map((m: any) => m.athlete_id),
   }))
   // Teams in name order, each followed by its sub-groups

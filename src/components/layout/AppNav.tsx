@@ -88,8 +88,16 @@ export function AppNav({ items, tabs, brand = null }: { items: NavItem[]; tabs: 
       </aside>
 
       {/* Phone: top bar */}
-      <header className="mobile-header md:hidden fixed top-0 inset-x-0 bg-ink/95 backdrop-blur border-b border-zinc-800/80 z-40 flex items-center px-4">
-        <Logo brand={brand} size="sm" />
+      {/* PEAC logo on the left, team logo in the middle, team name on the right */}
+      <header className="mobile-header md:hidden fixed top-0 inset-x-0 bg-ink/95 backdrop-blur border-b border-zinc-800/80 z-40 flex items-center gap-3 px-4">
+        <PeacLogo size="md" className="shrink-0" />
+        {brand?.logoUrl && (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={brand.logoUrl} alt={brand.name ?? 'Team logo'} className="absolute left-1/2 top-1/2 h-9 max-w-[5.5rem] -translate-x-1/2 -translate-y-1/2 object-contain" />
+        )}
+        {brand?.name && (
+          <span className="ml-auto max-w-[38%] text-right text-sm font-semibold leading-tight text-zinc-200 line-clamp-2">{brand.name}</span>
+        )}
       </header>
 
       {/* Phone: "More" sheet */}

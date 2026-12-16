@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react'
 import { Users, Plus, Trash2, Check, Settings2, CornerDownRight } from 'lucide-react'
 import { teamOf } from '@/lib/groups'
+import { BrandingSettings } from '@/components/settings/BrandingSettings'
 import { Modal } from '@/components/ui/Modal'
 import { Button } from '@/components/ui/Button'
 import { cn } from '@/lib/utils'
@@ -183,6 +184,30 @@ export function GroupsBar({ athletes, selected, onSelect, onGroups, readOnly = f
               {pickFrom.length === 0 && <p className="px-3 py-4 text-sm text-zinc-500">{editParent ? `No athletes on ${editParent.name} yet. Add them to the team first.` : 'No athletes yet.'}</p>}
             </div>
             {editParent && <p className="text-xs text-zinc-500">Only athletes on {editParent.name} are listed.</p>}
+            {editGroup && (
+              <details className="rounded-lg border border-zinc-800 p-3 group/brand">
+                <summary className="flex cursor-pointer list-none items-center gap-3 text-sm text-white">
+                  {editGroup.brand?.logoUrl
+                    // eslint-disable-next-line @next/next/no-img-element
+                    ? <img src={editGroup.brand.logoUrl} alt="" className="h-8 w-8 rounded object-contain bg-zinc-800" />
+                    : <span className="flex h-8 w-8 items-center justify-center rounded bg-zinc-800 text-xs text-zinc-500">Logo</span>}
+                  <span className="flex-1">
+                    <span className="block font-medium">Team logo &amp; name</span>
+                    <span className="block text-xs text-zinc-500">{editGroup.brand?.logoUrl || editGroup.brand?.name ? `Showing to ${editGroup.name} athletes` : `Shows at the top of the app for ${editGroup.name} athletes`}</span>
+                  </span>
+                  <span className="text-xs text-blue-400 group-open/brand:hidden">Set up</span>
+                  <span className="hidden text-xs text-zinc-500 group-open/brand:inline">Close</span>
+                </summary>
+                <div className="mt-3">
+                  <BrandingSettings
+                    key={editGroup.id}
+                    bare
+                    target={{ kind: 'group', id: editGroup.id }}
+                    initial={{ name: editGroup.brand?.name || '', color: editGroup.brand?.color ?? null, logoUrl: editGroup.brand?.logoUrl ?? null }}
+                  />
+                </div>
+              </details>
+            )}
             {!editParent && (
               <div className="space-y-2 rounded-lg border border-zinc-800 p-3">
                 <p className="text-xs font-semibold uppercase tracking-wider text-zinc-400">Sub-groups</p>
