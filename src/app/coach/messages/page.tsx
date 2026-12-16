@@ -217,11 +217,9 @@ export default function CoachMessagesPage() {
       <div className="flex items-center justify-between gap-3">
         <h1 className="text-2xl font-bold">Messages</h1>
         <div className="flex items-center gap-2">
-          {!readOnly && (
-            <Button size="sm" variant="secondary" onClick={() => setShowGroup(true)}>
-              <Users className="w-4 h-4" /> Group message
-            </Button>
-          )}
+          <Button size="sm" variant="secondary" onClick={() => setShowGroup(true)} disabled={readOnly} title={readOnly ? 'Exit "View as" to send messages as yourself' : undefined}>
+            <Users className="w-4 h-4" /> Group message
+          </Button>
           {isAdmin && (
             <Button size="sm" onClick={() => { setBroadcastMsg(null); setShowBroadcast(true) }}>
               <Megaphone className="w-4 h-4" /> Announcement
@@ -229,6 +227,10 @@ export default function CoachMessagesPage() {
           )}
         </div>
       </div>
+
+      {readOnly && (
+        <p className="-mt-3 text-xs text-amber-300/90">You&apos;re viewing this coach&apos;s messages. Sending (and Group message) is turned off while you &quot;View as&quot; someone.</p>
+      )}
 
       <div className="grid md:grid-cols-3 gap-4 h-[calc(100dvh-17rem)] min-h-[360px] md:h-[600px]">
         {/* Thread list */}
