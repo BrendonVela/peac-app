@@ -1,6 +1,8 @@
 'use client'
 
 import { useEffect, useState, useRef } from 'react'
+import { Users } from 'lucide-react'
+import { useGroupChats, GroupChatPanel } from '@/components/messages/GroupChats'
 import { Send, ShieldCheck } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { Card, CardContent, CardHeader } from '@/components/ui/Card'
@@ -26,6 +28,8 @@ export default function AthleteMessagesPage() {
   const [text, setText] = useState('')
   const [sending, setSending] = useState(false)
   const [loaded, setLoaded] = useState(false)
+  const { chats, refresh: refreshChats } = useGroupChats()
+  const [chatId, setChatId] = useState<string | null>(null)
   const bottomRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
@@ -99,15 +103,30 @@ export default function AthleteMessagesPage() {
     <div className="space-y-6">
       <h1 className="text-2xl font-bold">Messages</h1>
 
-      {contacts.length > 1 && (
+      {(contacts.length > 1 || chats.length > 0) && (
         <div className="flex flex-wrap gap-2">
+          {chats.map(c => (
+            <button
+              key={c.id}
+              onClick={() => setChatId(c.id)}
+              className={cn(
+                'flex items-center gap-2 shrink-0 rounded-full border px-3 py-1.5 text-sm font-medium transition-colors',
+                chatId === c.id ? 'border-purple-500 bg-purple-600/20 text-white' : 'border-zinc-700 text-zinc-400 hover:text-white'
+              )}
+            >
+              <Users className="h-3.5 w-3.5" /> {c.name}
+              {c.unread > 0 && (
+                <span className="bg-blue-600 text-white text-[11px] rounded-full min-w-[1.25rem] h-5 px-1.5 flex items-center justify-center">{c.unread}</span>
+              )}
+            </button>
+          ))}
           {contacts.map(c => (
             <button
               key={c.userId}
-              onClick={() => setSelectedId(c.userId)}
+              onClick={() => { setChatId(null); setSelectedId(c.userId) }}
               className={cn(
                 'flex items-center gap-2 shrink-0 rounded-full border px-3 py-1.5 text-sm font-medium transition-colors',
-                c.userId === selectedId ? 'border-blue-500 bg-blue-600/20 text-white' : 'border-zinc-700 text-zinc-400 hover:text-white'
+                !chatId && c.userId === selectedId ? 'border-blue-500 bg-blue-600/20 text-white' : 'border-zinc-700 text-zinc-400 hover:text-white'
               )}
             >
               {c.kind === 'admin' ? 'PEAC Admin' : `${c.kind === 'staff' ? 'Asst. ' : ''}Coach ${c.name.split(' ')[0]}`}
@@ -119,8 +138,10 @@ export default function AthleteMessagesPage() {
         </div>
       )}
 
-      <Card className="h-[calc(100dvh-17rem)] min-h-[360px] md:h-[600px] flex flex-col">
-        {selected ? (
+      <Card className="h-[calc(100dvh-17rem)] min-h-[360px] md:h-[600px] flex flex-col overflow-hidden">
+        {chatId ? (
+          <GroupChatPanel key={chatId} chatId={chatId} onBack={() => setChatId(null)} onChanged={refreshChats} />
+        ) : selected ? (
           <>
             <CardHeader className="shrink-0 flex flex-row items-center gap-3">
               {selected.kind === 'admin' ? (

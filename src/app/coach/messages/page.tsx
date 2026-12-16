@@ -3,6 +3,7 @@
 import { useEffect, useState, useRef } from 'react'
 import { Send, ChevronLeft, ShieldCheck, Megaphone, Trash2, Users } from 'lucide-react'
 import { GroupMessage } from '@/components/messages/GroupMessage'
+import { useGroupChats, ChatListSection, GroupChatPanel } from '@/components/messages/GroupChats'
 import { createClient } from '@/lib/supabase/client'
 import { Card, CardContent, CardHeader } from '@/components/ui/Card'
 import { Button } from '@/components/ui/Button'
@@ -44,6 +45,8 @@ export default function CoachMessagesPage() {
   const bottomRef = useRef<HTMLDivElement>(null)
   const [isAdmin, setIsAdmin] = useState(false)
   const [showGroup, setShowGroup] = useState(false)
+  const { chats, refresh: refreshChats } = useGroupChats()
+  const [chatId, setChatId] = useState<string | null>(null)
   const [search, setSearch] = useState('')
   const [showBroadcast, setShowBroadcast] = useState(false)
   const [audience, setAudience] = useState<BroadcastAudience>('everyone')
@@ -234,7 +237,7 @@ export default function CoachMessagesPage() {
 
       <div className="grid md:grid-cols-3 gap-4 h-[calc(100dvh-17rem)] min-h-[360px] md:h-[600px]">
         {/* Thread list */}
-        <Card className={cn('overflow-hidden flex-col h-full', selected ? 'hidden md:flex' : 'flex')}>
+        <Card className={cn('overflow-hidden flex-col h-full', selected || chatId ? 'hidden md:flex' : 'flex')}>
           {threads.length > 8 && (
             <div className="p-3 border-b border-zinc-800 shrink-0">
               <input
@@ -246,6 +249,7 @@ export default function CoachMessagesPage() {
             </div>
           )}
           <div className="flex-1 overflow-y-auto">
+            <ChatListSection chats={chats.filter(c => !search || c.name.toLowerCase().includes(search.toLowerCase()))} selectedId={chatId} onSelect={c => { setSelected(null); setChatId(c.id) }} />
             {GROUPS.map(({ kind, label }) => {
               const list = sorted(kind)
               if (list.length === 0) return null
@@ -258,7 +262,7 @@ export default function CoachMessagesPage() {
                     {list.map(thread => (
                       <button
                         key={thread.userId}
-                        onClick={() => setSelected(thread)}
+                        onClick={() => { setChatId(null); setSelected(thread) }}
                         className={cn(
                           'w-full text-left px-4 py-3 hover:bg-zinc-800/50 transition-colors',
                           selected?.userId === thread.userId && 'bg-zinc-800/50'
@@ -293,8 +297,10 @@ export default function CoachMessagesPage() {
         </Card>
 
         {/* Message thread */}
-        <Card className={cn('md:col-span-2 flex-col overflow-hidden h-full', selected ? 'flex' : 'hidden md:flex')}>
-          {selected ? (
+        <Card className={cn('md:col-span-2 flex-col overflow-hidden h-full', selected || chatId ? 'flex' : 'hidden md:flex')}>
+          {chatId ? (
+            <GroupChatPanel key={chatId} chatId={chatId} onBack={() => setChatId(null)} onChanged={refreshChats} />
+          ) : selected ? (
             <>
               <CardHeader className="shrink-0 flex flex-row items-center gap-3">
                 <button type="button" onClick={() => setSelected(null)} className="md:hidden -ml-2 p-1 text-zinc-400 hover:text-white" aria-label="Back">
@@ -445,7 +451,7 @@ export default function CoachMessagesPage() {
           </div>
         </div>
       </Modal>
-      <GroupMessage open={showGroup} onClose={() => setShowGroup(false)} />
+      <GroupMessage open={showGroup} onClose={() => setShowGroup(false)} onSent={id => { refreshChats(); if (id) { setSelected(null); setChatId(id) } }} />
     </div>
   )
 }

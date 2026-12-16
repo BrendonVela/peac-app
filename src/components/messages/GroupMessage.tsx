@@ -6,10 +6,14 @@ import { Modal } from '@/components/ui/Modal'
 import { Button } from '@/components/ui/Button'
 import { listGroups, listMyAthletes, type Group } from '@/app/actions/groups'
 import { messageAthletes } from '@/app/actions/messages'
+import { createGroupChat } from '@/app/actions/chats'
 import { cn } from '@/lib/utils'
 
 /** Message a whole team, sub-groups, or hand-picked athletes. Each athlete gets it in their own thread. */
-export function GroupMessage({ open, onClose, onSent }: { open: boolean; onClose: () => void; onSent?: () => void }) {
+export function GroupMessage({ open, onClose, onSent }: { open: boolean; onClose: () => void; onSent?: (chatId?: string) => void }) {
+  // 'each' = everyone gets a private copy; 'chat' = one group chat where everyone sees replies
+  const [mode, setMode] = useState<'each' | 'chat'>('chat')
+  const [chatName, setChatName] = useState('')
   const [groups, setGroups] = useState<Group[]>([])
   const [roster, setRoster] = useState<{ id: string; name: string }[]>([])
   const [groupIds, setGroupIds] = useState<string[]>([])
@@ -34,8 +38,20 @@ export function GroupMessage({ open, onClose, onSent }: { open: boolean; onClose
 
   const toggle = (list: string[], set: (v: string[]) => void, id: string) => set(list.includes(id) ? list.filter(x => x !== id) : [...list, id])
 
+  const autoName = groups.filter(g => groupIds.includes(g.id)).map(g => g.name).join(' + ') || (picked.length ? `${picked.length} athletes` : '')
+
   async function send() {
     setBusy(true); setMsg(null)
+    if (mode === 'chat') {
+      const res = await createGroupChat({ groupIds, athleteIds }, chatName.trim() || autoName, text)
+      setBusy(false)
+      if ('error' in res && res.error) { setMsg({ t: res.error, ok: false }); return }
+      const r = res as { chatId: string; count: number; skipped: number }
+      setText(''); setChatName('')
+      onSent?.(r.chatId)
+      onClose()
+      return
+    }
     const res = await messageAthletes({ groupIds, athleteIds }, text)
     setBusy(false)
     if ('error' in res && res.error) { setMsg({ t: res.error, ok: false }); return }
@@ -50,6 +66,22 @@ export function GroupMessage({ open, onClose, onSent }: { open: boolean; onClose
   return (
     <Modal open={open} onClose={onClose} title="Group message">
       <div className="space-y-4">
+        <div className="grid grid-cols-2 gap-2">
+          {([
+            ['chat', 'Group chat', 'Everyone sees all replies'],
+            ['each', 'Separate messages', 'Each gets a private copy'],
+          ] as const).map(([v, label, sub]) => (
+            <button
+              key={v}
+              type="button"
+              onClick={() => setMode(v)}
+              className={cn('rounded-lg border px-3 py-2 text-left', mode === v ? 'border-blue-500 bg-blue-600/20' : 'border-zinc-700 hover:border-zinc-500')}
+            >
+              <span className="block text-sm font-medium text-white">{label}</span>
+              <span className="block text-[11px] text-zinc-400">{sub}</span>
+            </button>
+          ))}
+        </div>
         {groups.length > 0 && (
           <div className="space-y-1.5">
             <p className="text-xs font-semibold uppercase tracking-wider text-zinc-400">Teams &amp; groups</p>
@@ -100,6 +132,15 @@ export function GroupMessage({ open, onClose, onSent }: { open: boolean; onClose
           {picked.length ? <>Going to <b className="text-white">{picked.length}</b> athlete{picked.length === 1 ? '' : 's'}</> : <span className="text-zinc-500">Pick who gets it</span>}
         </div>
 
+        {mode === 'chat' && (
+          <input
+            value={chatName}
+            onChange={e => setChatName(e.target.value)}
+            placeholder={autoName ? `Chat name (${autoName})` : 'Chat name, e.g. Pitchers'}
+            maxLength={80}
+            className="w-full rounded-lg border border-zinc-700 bg-zinc-800 px-3 py-2 text-sm text-white placeholder-zinc-500 focus:outline-none focus:ring-2 focus:ring-blue-500"
+          />
+        )}
         <textarea
           value={text}
           onChange={e => setText(e.target.value)}
@@ -107,12 +148,16 @@ export function GroupMessage({ open, onClose, onSent }: { open: boolean; onClose
           placeholder="Write your message..."
           className="w-full resize-none rounded-lg border border-zinc-700 bg-zinc-800 px-3 py-2.5 text-sm text-white placeholder-zinc-500 focus:outline-none focus:ring-2 focus:ring-blue-500"
         />
-        <p className="text-xs text-zinc-500">Each athlete gets it as a message from you, plus a phone notification if they turned them on. Replies come back to you one by one.</p>
+        <p className="text-xs text-zinc-500">
+          {mode === 'chat'
+            ? 'Starts a group chat. Everyone in it sees every message and reply, and gets a phone notification if they turned them on.'
+            : 'Each athlete gets it as a private message from you. Replies come back to you one by one.'}
+        </p>
         {msg && <p className={cn('text-sm', msg.ok ? 'text-green-400' : 'text-red-400')}>{msg.t}</p>}
         <div className="flex justify-end gap-2">
           <Button variant="ghost" size="sm" onClick={onClose}>Close</Button>
-          <Button size="sm" onClick={send} loading={busy} disabled={!text.trim() || !picked.length}>
-            <Send className="h-4 w-4" /> Send to {picked.length || ''}
+          <Button size="sm" onClick={send} loading={busy} disabled={(mode === 'each' && !text.trim()) || !picked.length}>
+            <Send className="h-4 w-4" /> {mode === 'chat' ? 'Start chat' : `Send to ${picked.length || ''}`}
           </Button>
         </div>
       </div>
