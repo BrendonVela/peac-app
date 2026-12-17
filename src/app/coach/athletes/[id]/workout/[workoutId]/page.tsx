@@ -85,7 +85,8 @@ export default async function CoachWorkoutView({ params }: { params: { id: strin
       <div className="space-y-4">
         {exercises.map((wx, i) => {
           const result = resultMap.get(wx.id)
-          const targets = buildSetTargets(wx, maxes)
+          // A swap gets targets for the lift actually done
+          const targets = buildSetTargets(wx, maxes, result?.swapped_exercise_id ? swapTitle.get(result.swapped_exercise_id) ?? '' : null)
           const logs: any[] = Array.isArray(result?.set_logs) ? result.set_logs : []
           const showSection = !!wx.section && wx.section !== exercises[i - 1]?.section
 

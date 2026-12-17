@@ -1,4 +1,4 @@
-import { scaleLoad, type LiftKey } from './maxes'
+import { scaleLoad, liftForExercise, type LiftKey } from './maxes'
 
 export type AthleteMaxes = Partial<Record<LiftKey, number>>
 
@@ -44,11 +44,34 @@ function resolvePercent(load: string | null, lift: LiftKey | null, maxes?: Athle
   return `${w} lb${perDb ? '/DB' : ''} (${pct}%)`
 }
 
+/** "0", "0 lb", "0lbs" mean no weight was written */
+const isZero = (w: string | null) => !!w && /^\s*0+(\.0+)?\s*(lbs?|kg)?\s*$/i.test(w)
+
+/**
+ * Per-set targets. swapTitle = the exercise the athlete swapped to, if any: then
+ * a % load uses the max for the lift they're actually doing, a fixed weight is converted
+ * between their two maxes, and when that can't be worked out no weight is shown (a squat
+ * weight means nothing for a trap bar deadlift).
+ */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-export function buildSetTargets(wx: any, maxes?: AthleteMaxes | null): SetTarget[] {
+export function buildSetTargets(wx: any, maxes?: AthleteMaxes | null, swapTitle?: string | null): SetTarget[] {
   const ratio = maxRatio(wx, maxes)
-  const lift = (wx?.max_lift as LiftKey | null) ?? null
-  const weightFor = (load: string | null) => resolvePercent(load, lift, maxes) ?? scaleLoad(load, ratio)
+  const lift = (wx?.max_lift as LiftKey | null) ?? liftForExercise(wx?.exercises?.title ?? '') ?? null
+  const swapLift = swapTitle ? liftForExercise(swapTitle) : null
+  const weightFor = (raw: string | null) => {
+    const load = isZero(raw) ? null : raw
+    if (!load) return null
+    if (!swapTitle) return resolvePercent(load, lift, maxes) ?? scaleLoad(load, ratio)
+    // Swapped: % of the max for what they're doing
+    const pct = resolvePercent(load, swapLift, maxes)
+    if (pct) return pct
+    // Fixed weight: convert from the original lift's max to the swapped lift's max
+    const from = lift ? maxes?.[lift] : undefined
+    const to = swapLift ? maxes?.[swapLift] : undefined
+    if (from && to && /\d/.test(load) && /lb/i.test(scaleLoad(load, ratio) ?? '')) return scaleLoad(scaleLoad(load, ratio), to / from)
+    // Weights that aren't numbers (e.g. "moderate", "BW") still apply
+    return /\d/.test(load) ? null : load
+  }
   if (Array.isArray(wx?.set_targets) && wx.set_targets.length > 0) {
     return wx.set_targets.map((t: any, i: number) => ({
       label: t?.label || `Set ${i + 1}`,

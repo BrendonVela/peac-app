@@ -190,3 +190,95 @@ export async function updateWorkoutExercise(
   revalidatePath(`/coach/programs/${programId}`)
   return { ok: true }
 }
+
+/** When switching to another exercise: its numbers from elsewhere in this program (closest week), if it's there */
+export async function exerciseDefaults(programId: string, exerciseId: string, weekNo: number) {
+  const supabase = createClient()
+  const { data } = await supabase
+    .from('workout_exercises')
+    .select('sets, reps, load, notes, max_lift, ref_max, workouts!inner(program_id, training_blocks(week_number))')
+    .eq('exercise_id', exerciseId)
+    .eq('workouts.program_id', programId)
+    .limit(200)
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const rows = ((data ?? []) as any[]).map(r => {
+    const b = Array.isArray(r.workouts?.training_blocks) ? r.workouts.training_blocks[0] : r.workouts?.training_blocks
+    return { ...r, wk: Number(b?.week_number ?? 0) }
+  }).sort((a, b) => Math.abs(a.wk - weekNo) - Math.abs(b.wk - weekNo))
+  const r = rows[0]
+  if (!r) return { found: false as const }
+  return {
+    found: true as const,
+    sets: r.sets != null ? String(r.sets) : '',
+    reps: r.reps ?? '',
+    load: r.load ?? '',
+    notes: r.notes ?? '',
+    lift: r.max_lift ?? '',
+    refMax: r.ref_max ? String(Number(r.ref_max)) : '',
+  }
+}
+
+/**
+ * Change an exercise in a program (swap it for another exercise and/or change its numbers) for
+ * just this workout or for a range of weeks. Over several weeks only what was changed is copied,
+ * so each week keeps its own numbers otherwise. Matches the same exercise on the same day
+ * (or every day when allDays).
+ */
+export async function editProgramExercise(
+  wxId: string,
+  programId: string,
+  changes: { exerciseId?: string; sets?: string; reps?: string; load?: string; notes?: string; lift?: string; refMax?: string },
+  scope: { fromWeek: number; toWeek: number; allDays: boolean } | null,
+) {
+  const supabase = createClient()
+  const { data: cur } = await supabase
+    .from('workout_exercises')
+    .select('id, exercise_id, workouts!inner(id, day_of_week, title, program_id, training_blocks(week_number))')
+    .eq('id', wxId)
+    .maybeSingle()
+  if (!cur) return { error: 'Exercise not found' }
+
+  const patch: Record<string, unknown> = {}
+  if (changes.exerciseId) patch.exercise_id = changes.exerciseId
+  let numbers = false
+  if (changes.sets !== undefined) { const n = parseInt(changes.sets, 10); patch.sets = isFinite(n) && n > 0 ? n : null; numbers = true }
+  if (changes.reps !== undefined) { patch.reps = changes.reps.trim() || null; numbers = true }
+  if (changes.load !== undefined) { patch.load = changes.load.trim() || null; numbers = true }
+  if (numbers) patch.set_targets = null // hand-entered numbers replace per-set targets
+  if (changes.notes !== undefined) patch.notes = changes.notes.trim() || null
+  if (changes.lift !== undefined || changes.refMax !== undefined) {
+    const lift = changes.lift && ['squat', 'trap_bar_dl', 'db_bench', 'pendlay_row'].includes(changes.lift) ? changes.lift : null
+    const refNum = Number(String(changes.refMax ?? '').replace(/[^\d.]/g, ''))
+    patch.max_lift = lift
+    patch.ref_max = lift && refNum > 0 ? refNum : null
+  }
+  if (!Object.keys(patch).length) return { ok: true, count: 0 }
+
+  let ids = [wxId]
+  if (scope) {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const w = (cur as any).workouts
+    const { data: ws } = await supabase
+      .from('workouts')
+      .select('id, day_of_week, title, training_blocks!inner(week_number)')
+      .eq('program_id', programId)
+      .gte('training_blocks.week_number', Math.min(scope.fromWeek, scope.toWeek))
+      .lte('training_blocks.week_number', Math.max(scope.fromWeek, scope.toWeek))
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const sameDay = (x: any) => scope.allDays || x.day_of_week === w.day_of_week || (x.title && x.title === w.title)
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const wIds = ((ws ?? []) as any[]).filter(sameDay).map(x => x.id)
+    const found: string[] = []
+    for (const part of chunk(wIds, 100)) {
+      const { data: rows } = await supabase.from('workout_exercises').select('id').in('workout_id', part).eq('exercise_id', cur.exercise_id)
+      ;(rows ?? []).forEach((r: { id: string }) => found.push(r.id))
+    }
+    ids = Array.from(new Set([wxId, ...found]))
+  }
+  for (const part of chunk(ids, 200)) {
+    const { error } = await supabase.from('workout_exercises').update(patch).in('id', part)
+    if (error) return { error: error.message }
+  }
+  revalidatePath(`/coach/programs/${programId}`)
+  return { ok: true, count: ids.length }
+}

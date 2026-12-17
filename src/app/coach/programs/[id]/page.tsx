@@ -13,6 +13,7 @@ import { EditExerciseButton } from './EditExerciseButton'
 import { SaveAsTemplateButton, UseTemplateButton, TemplateOwnerButtons } from '../TemplateButtons'
 import { ExerciseControls, AddExerciseButton, DayControls, AddDayButton, WeekControls, AddWeekButton } from './EditorControls'
 import { LIFT_LABEL, type LiftKey } from '@/lib/maxes'
+import { programPhases } from '@/lib/schedule'
 import { ExerciseVideo } from '@/components/ExerciseVideo'
 
 // "8" -> "8 reps", but "8 reps" or "20yd" stays as-is
@@ -42,7 +43,7 @@ export default async function ProgramDetailPage({ params, searchParams }: { para
   const [{ data: blocks }, { data: athletes }, { data: assignments }] = await Promise.all([
     supabase
       .from('training_blocks')
-      .select('id, title, week_number, order, workouts(id, title, day_of_week, notes, warmup, workout_exercises(id, sets, reps, load, tempo, rest, notes, order, set_targets, section, max_lift, ref_max, exercises(*)))')
+      .select('id, title, week_number, order, workouts(id, title, day_of_week, notes, warmup, workout_exercises(id, exercise_id, sets, reps, load, tempo, rest, notes, order, set_targets, section, max_lift, ref_max, exercises(*)))')
       .eq('program_id', params.id)
       .order('order'),
     supabase.from('athletes').select('id, name, sport').eq('coach_id', coach.id),
@@ -70,6 +71,10 @@ export default async function ProgramDetailPage({ params, searchParams }: { para
   Object.entries(refCounts).forEach(([lift, counts]) => {
     refs[lift] = Number(Object.entries(counts).sort((a, b) => b[1] - a[1])[0][0])
   })
+
+  // Phases and length of the plan (for "change it for this phase / the rest of the plan")
+  const phases = programPhases(((blocks ?? []) as any[]).map(b => ({ title: b.title, week_number: b.week_number })))
+  const totalWeeks = Math.max(1, ...((blocks ?? []) as any[]).map(b => Number(b.week_number) || 1))
 
   return (
     <div className="space-y-6 max-w-4xl">
@@ -193,7 +198,7 @@ export default async function ProgramDetailPage({ params, searchParams }: { para
                                     <div className="flex flex-wrap gap-x-4 gap-y-1 mt-1">
                                       {wx.sets && <span className="text-xs text-zinc-400">{wx.sets} sets</span>}
                                       {wx.reps && <span className="text-xs text-zinc-400">{formatReps(wx.reps)}</span>}
-                                      {wx.load && <span className="text-xs text-zinc-400">{wx.load}</span>}
+                                      {wx.load && !/^\s*0+(\.0+)?\s*(lbs?|kg)?\s*$/i.test(wx.load) && <span className="text-xs text-zinc-400">{wx.load}</span>}
                                       {wx.tempo && <span className="text-xs text-zinc-500">Tempo: {wx.tempo}</span>}
                                       {wx.rest && <span className="text-xs text-zinc-500">Rest: {wx.rest}</span>}
                                     </div>
@@ -219,7 +224,7 @@ export default async function ProgramDetailPage({ params, searchParams }: { para
                                       <span className="hidden sm:inline"><Badge variant="default">{wx.exercises.category}</Badge></span>
                                     )}
                                     {editing && <ExerciseControls programId={params.id} wxId={wx.id} first={i === 0} last={i === wxs.length - 1} />}
-                                    {ownsProgram && <EditExerciseButton programId={params.id} wx={wx} title={wx.exercises?.title ?? 'Exercise'} refs={refs} />}
+                                    {ownsProgram && <EditExerciseButton programId={params.id} wx={wx} title={wx.exercises?.title ?? 'Exercise'} refs={refs} weekNo={block.week_number} totalWeeks={totalWeeks} phases={phases} dayTitle={workout.title} />}
                                   </div>
                                 </div>
                                 </div>

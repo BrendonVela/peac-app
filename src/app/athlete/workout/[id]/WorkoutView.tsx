@@ -131,8 +131,8 @@ export async function WorkoutView({
   const lowReadiness = !!rules?.readiness_on && readiness !== null && readiness < Number(rules.readiness_low)
   const cutPct = Math.min(50, Math.max(0, Number(rules?.readiness_cut ?? 0)))
   const lighten = lowReadiness && weights !== 'full' && cutPct > 0
-  const targetsFor = (wx: any) => {
-    const t = buildSetTargets(wx, maxes)
+  const targetsFor = (wx: any, swapTitle?: string | null) => {
+    const t = buildSetTargets(wx, maxes, swapTitle)
     return lighten ? t.map(x => ({ ...x, weight: scaleLoad(x.weight, 1 - cutPct / 100) })) : t
   }
 
@@ -212,7 +212,7 @@ export async function WorkoutView({
             restLabel={rest.label}
             exerciseTitle={ex?.title ?? 'Exercise'}
             autoRest={autoRest}
-            alternatives={ex?.id ? altMap.get(ex.id) ?? [] : []}
+            alternatives={ex?.id ? (altMap.get(ex.id) ?? []).map(a => ({ ...a, targets: targetsFor(wx, a.title) })) : []}
             initialSwapId={existing?.swapped_exercise_id ?? null}
             canSendVideo={!kiosk}
           />

@@ -63,7 +63,7 @@ interface Props {
   /** false inside a superset (except the last exercise) so the timer doesn't start between A1 and A2 */
   autoRest?: boolean
   /** Exercises the coach allows instead of this one */
-  alternatives?: { id: string; title: string; video_url: string | null }[]
+  alternatives?: { id: string; title: string; video_url: string | null; targets?: SetTarget[] }[]
   initialSwapId?: string | null
   /** Show the 'Send video to coach' button (athlete only) */
   canSendVideo?: boolean
@@ -90,12 +90,12 @@ function daysAgoLabel(iso: string): string {
 type Row = { weight: string; reps: string; done: boolean }
 
 export function WorkoutLogger({
-  workoutExerciseId, workoutId, athleteId, targets,
+  workoutExerciseId, workoutId, athleteId, targets: baseTargets,
   initialSetLogs, initialWeight, initialReps, initialCompleted, initialNotes, videoUrl, extraVideos, lastTime,
   restSeconds = 90, restLabel = null, exerciseTitle = 'Exercise', autoRest = true,
   alternatives = [], initialSwapId = null, canSendVideo = false,
 }: Props) {
-  const setCount = Math.max(1, targets.length)
+  const setCount = Math.max(1, baseTargets.length)
 
   const [rows, setRows] = useState<Row[]>(() =>
     Array.from({ length: setCount }, (_, i) => {
@@ -131,6 +131,8 @@ export function WorkoutLogger({
   const [swapId, setSwapId] = useState<string | null>(initialSwapId)
   const [showSwaps, setShowSwaps] = useState(false)
   const swapped = alternatives.find(a => a.id === swapId) ?? null
+  // Targets for what they're actually doing (a swap gets its own weights)
+  const targets = swapped?.targets?.length ? swapped.targets : baseTargets
   const videos = swapped ? videoList(swapped.video_url, null) : videoList(videoUrl, extraVideos)
   const [vidIdx, setVidIdx] = useState(0)
   const shownVideo = videos[Math.min(vidIdx, Math.max(videos.length - 1, 0))]?.url ?? null
