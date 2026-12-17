@@ -2,7 +2,7 @@
 // Uses the admin (service-role) client, so callers MUST decide which coach's team to show.
 
 import { LIFTS, liftForExercise, type LiftKey } from './maxes'
-import { estimateMax } from './liftHistory'
+import { estimateMax, liftOfResult } from './liftHistory'
 import { BUILT_IN_TESTS, customToDef } from './tests'
 import { toLocalISO } from './schedule'
 import { fetchAll } from './fetchAll'
@@ -45,7 +45,7 @@ export async function getTeamBoard(admin: any, coachId: string, onlyIds?: string
     fetchAll<any>((from, to) =>
       admin
         .from('workout_results')
-        .select('athlete_id, set_logs, weight_used, reps_completed, logged_at, workout_exercises(max_lift, exercises(title))')
+        .select('athlete_id, set_logs, weight_used, reps_completed, logged_at, swapped_exercise_id, swapped:exercises!workout_results_swapped_exercise_id_fkey(title), workout_exercises(max_lift, exercises(title))')
         .in('athlete_id', ids)
         .order('logged_at', { ascending: false })
         .range(from, to), 1000, 20000),
@@ -66,8 +66,7 @@ export async function getTeamBoard(admin: any, coachId: string, onlyIds?: string
   }
 
   for (const r of (results ?? []) as any[]) {
-    const wx = r.workout_exercises
-    const lift: LiftKey | null = (wx?.max_lift as LiftKey) ?? liftForExercise(wx?.exercises?.title ?? '')
+    const lift = liftOfResult(r)
     if (!lift) continue
     const sets: { weight: number; reps: number }[] = Array.isArray(r.set_logs)
       ? r.set_logs

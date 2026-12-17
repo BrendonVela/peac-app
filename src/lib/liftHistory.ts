@@ -24,6 +24,18 @@ export interface LiftSummary {
 }
 
 /** Epley estimate; reps capped at 12 because estimates get unreliable past that */
+/** Which main lift a logged exercise counts toward. A swap counts only for what was actually done
+ *  (Back Squat swapped to Trap Bar DL counts for Trap Bar DL, never for Back Squat). */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export function liftOfResult(r: any): LiftKey | null {
+  if (r?.swapped_exercise_id) {
+    const sw = Array.isArray(r.swapped) ? r.swapped[0] : r.swapped
+    return sw?.title ? liftForExercise(sw.title) : null
+  }
+  const wx = r?.workout_exercises
+  return (wx?.max_lift as LiftKey) ?? liftForExercise(wx?.exercises?.title ?? '')
+}
+
 export function estimateMax(weight: number, reps: number): number {
   if (reps <= 1) return weight
   return Math.round(weight * (1 + Math.min(reps, 12) / 30))
@@ -35,7 +47,7 @@ export async function getLiftHistory(supabase: any, athleteId: string): Promise<
     fetchAll<any>((from, to) =>
       supabase
         .from('workout_results')
-        .select('workout_id, set_logs, weight_used, reps_completed, logged_at, workout_exercises(max_lift, exercises(title))')
+        .select('workout_id, set_logs, weight_used, reps_completed, logged_at, swapped_exercise_id, swapped:exercises!workout_results_swapped_exercise_id_fkey(title), workout_exercises(max_lift, exercises(title))')
         .eq('athlete_id', athleteId)
         .order('logged_at', { ascending: true })
         .range(from, to), 1000, 10000),
@@ -49,8 +61,7 @@ export async function getLiftHistory(supabase: any, athleteId: string): Promise<
   const byLift = new Map<LiftKey, Map<string, LiftPoint & { at: string }>>()
 
   for (const r of (results ?? []) as any[]) {
-    const wx = r.workout_exercises
-    const lift: LiftKey | null = (wx?.max_lift as LiftKey) ?? liftForExercise(wx?.exercises?.title ?? '')
+    const lift = liftOfResult(r)
     if (!lift) continue
 
     let sets: { weight: number; reps: number }[] = []
