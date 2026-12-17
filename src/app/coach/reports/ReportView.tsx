@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from 'react'
 import Link from 'next/link'
-import { Download, Printer, AlertTriangle } from 'lucide-react'
+import { Download, Printer, AlertTriangle, ChevronUp, ChevronDown } from 'lucide-react'
 import { Card, CardContent } from '@/components/ui/Card'
 import { GroupsBar } from '@/components/groups/GroupsBar'
 import type { Group } from '@/app/actions/groups'
@@ -25,6 +25,8 @@ export interface ReportRow {
   lastActive: string | null
 }
 
+type SortKey = 'name' | 'compliance' | 'done' | 'missed' | 'checkIns' | 'readiness' | 'rpe' | 'load' | 'last'
+
 function pctColor(p: number | null) {
   if (p === null) return 'text-zinc-500'
   if (p >= 80) return 'text-green-400'
@@ -40,17 +42,53 @@ function shortDate(iso: string | null) {
 export function ReportView({ rows, days, periods, from, to }: { rows: ReportRow[]; days: number; periods: number[]; from: string; to: string }) {
   const [groupId, setGroupId] = useState<string | null>(null)
   const [groups, setGroups] = useState<Group[]>([])
-  const [sort, setSort] = useState<'compliance' | 'name'>('compliance')
+  // Click a column: first "up" (A–Z, or highest first), click again for "down" (Z–A, or lowest first)
+  const [sort, setSort] = useState<{ key: SortKey; up: boolean }>({ key: 'compliance', up: false })
+  const clickSort = (key: SortKey) => setSort(s => (s.key === key ? { key, up: !s.up } : { key, up: true }))
 
   const shown = useMemo(() => {
     const allowed = groupId ? new Set(groups.find(g => g.id === groupId)?.athleteIds ?? []) : null
     const r = rows.filter(x => !allowed || allowed.has(x.athleteId))
-    return [...r].sort((a, b) =>
-      sort === 'name'
-        ? a.name.localeCompare(b.name)
-        : (a.compliance ?? 101) - (b.compliance ?? 101) || a.name.localeCompare(b.name)
-    )
+    const val = (x: ReportRow): number | null => {
+      switch (sort.key) {
+        case 'compliance': return x.compliance
+        case 'done': return x.due || x.done ? x.done : null
+        case 'missed': return x.missed
+        case 'checkIns': return x.checkIns
+        case 'readiness': return x.avgReadiness
+        case 'rpe': return x.avgRpe
+        case 'load': return x.load || null
+        case 'last': return x.lastActive ? Date.parse(x.lastActive) : null
+        default: return null
+      }
+    }
+    return [...r].sort((a, b) => {
+      if (sort.key === 'name') return sort.up ? a.name.localeCompare(b.name) : b.name.localeCompare(a.name)
+      const va = val(a), vb = val(b)
+      // Empty values always go to the bottom
+      if (va === null && vb === null) return a.name.localeCompare(b.name)
+      if (va === null) return 1
+      if (vb === null) return -1
+      return (sort.up ? vb - va : va - vb) || a.name.localeCompare(b.name)
+    })
   }, [rows, groupId, groups, sort])
+
+  const Th = ({ k, label, left, edge }: { k: SortKey; label: string; left?: boolean; edge?: boolean }) => {
+    const active = sort.key === k
+    return (
+      <th className={cn(left ? 'text-left' : 'text-right', edge ? 'px-4' : 'px-3', 'py-3')}>
+        <button
+          type="button"
+          onClick={() => clickSort(k)}
+          className={cn('inline-flex items-center gap-1 uppercase tracking-wide hover:text-white', active ? 'text-white' : 'text-zinc-500', !left && 'flex-row-reverse')}
+          title={k === 'name' ? 'Sort A–Z / Z–A' : 'Sort high to low / low to high'}
+        >
+          {label}
+          {active ? (sort.up ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />) : <ChevronDown className="h-3.5 w-3.5 opacity-0" />}
+        </button>
+      </th>
+    )
+  }
 
   const totalDue = shown.reduce((n, r) => n + r.due, 0)
   const totalDone = shown.reduce((n, r) => n + r.done, 0)
@@ -122,15 +160,15 @@ export function ReportView({ rows, days, periods, from, to }: { rows: ReportRow[
           <table className="w-full min-w-[720px] text-sm">
             <thead className="text-[11px] uppercase tracking-wide text-zinc-500 border-b border-zinc-800">
               <tr>
-                <th className="text-left px-4 py-3 cursor-pointer" onClick={() => setSort('name')}>Athlete</th>
-                <th className="text-right px-3 py-3 cursor-pointer" onClick={() => setSort('compliance')}>Done %</th>
-                <th className="text-right px-3 py-3">Done</th>
-                <th className="text-right px-3 py-3">Missed</th>
-                <th className="text-right px-3 py-3">Check-ins</th>
-                <th className="text-right px-3 py-3">Readiness</th>
-                <th className="text-right px-3 py-3">Avg RPE</th>
-                <th className="text-right px-3 py-3">Load</th>
-                <th className="text-right px-4 py-3">Last logged</th>
+                <Th k="name" label="Athlete" left edge />
+                <Th k="compliance" label="Done %" />
+                <Th k="done" label="Done" />
+                <Th k="missed" label="Missed" />
+                <Th k="checkIns" label="Check-ins" />
+                <Th k="readiness" label="Readiness" />
+                <Th k="rpe" label="Avg RPE" />
+                <Th k="load" label="Load" />
+                <Th k="last" label="Last logged" edge />
               </tr>
             </thead>
             <tbody className="divide-y divide-zinc-800">
