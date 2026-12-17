@@ -38,6 +38,14 @@ function firstNumber(text: string | null): string {
   return m ? m[0] : ''
 }
 
+/** A weight to pre-fill: "215 lb (75%)" -> 215, "185" -> 185, but an effort % like "95%" isn't a weight */
+function weightNumber(text: string | null): string {
+  if (!text) return ''
+  const t = String(text).trim()
+  if (/%/.test(t) && !/\b(lbs?|kg)\b/i.test(t)) return ''
+  return firstNumber(t)
+}
+
 function targetText(t: SetTarget): string {
   const parts = [t.weight, t.reps].filter(Boolean)
   return parts.length ? parts.join(' × ') : '—'
@@ -181,7 +189,7 @@ export function WorkoutLogger({
     const t = targets[i]
     return {
       ...row,
-      weight: row.weight !== '' ? row.weight : firstNumber(t?.weight ?? null),
+      weight: row.weight !== '' ? row.weight : weightNumber(t?.weight ?? null),
       reps: row.reps !== '' ? row.reps : firstNumber(t?.reps ?? null),
     }
   }
@@ -276,7 +284,7 @@ export function WorkoutLogger({
     logNext: (w, r) => apiRef.current!.log(w, r),
     nextTargetWeight: () => {
       const i = rowsRef.current.findIndex(x => !x.done)
-      const v = firstNumber(targets[i < 0 ? targets.length - 1 : i]?.weight ?? null)
+      const v = weightNumber(targets[i < 0 ? targets.length - 1 : i]?.weight ?? null)
       return v ? Number(v) : null
     },
     fixSet: (set, w, r) => editRef.current!.fix(set, w, r),
@@ -348,7 +356,7 @@ export function WorkoutLogger({
                   type="number"
                   inputMode="decimal"
                   step="0.5"
-                  placeholder={firstNumber(t.weight) || '—'}
+                  placeholder={weightNumber(t.weight) || (/%/.test(t.weight ?? '') ? 'lb' : '—')}
                   aria-label={`${t.label} weight`}
                   className="w-full bg-zinc-800 border border-zinc-700 rounded-md px-2 py-1.5 text-sm text-white placeholder-zinc-600 focus:outline-none focus:ring-2 focus:ring-blue-500"
                 />

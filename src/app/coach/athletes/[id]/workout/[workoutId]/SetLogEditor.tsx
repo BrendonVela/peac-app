@@ -95,7 +95,9 @@ export function SetLogEditor({
         <div className="divide-y divide-zinc-800">
           {targets.map((t, k) => {
             const r = rows[k]
-            const tW = firstNumber(t.weight), tR = firstNumber(t.reps)
+            // An effort % ("95%") with no pounds isn't a weight: show what was logged as a % and don't compare
+            const effortPct = !!t.weight && /%/.test(t.weight) && !/\b(lbs?|kg)\b/i.test(t.weight)
+            const tW = effortPct ? null : firstNumber(t.weight), tR = firstNumber(t.reps)
             const aW = r.weight !== '' ? Number(r.weight) : null
             const aR = r.reps !== '' ? Number(r.reps) : null
             const hasActual = aW != null || aR != null
@@ -117,7 +119,7 @@ export function SetLogEditor({
                 ) : (
                   <span className={cn('flex items-center gap-1', above ? 'text-green-400' : below ? 'text-amber-400' : 'text-white')}>
                     {hasActual
-                      ? <>{aW != null ? `${aW} lb` : '—'} × {aR != null ? aR : '—'}</>
+                      ? <>{aW != null ? (effortPct ? `${aW}%` : `${aW} lb`) : '—'} × {aR != null ? aR : '—'}</>
                       : <span className="text-zinc-600">{r.done ? 'As prescribed' : '—'}</span>}
                     {hasActual && above && <ArrowUp className="w-3 h-3" />}
                     {hasActual && below && <ArrowDown className="w-3 h-3" />}
